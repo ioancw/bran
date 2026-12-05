@@ -16,6 +16,7 @@
   import StatusBadge from '../components/StatusBadge.svelte'
   import CronField from '../components/CronField.svelte'
   import Icon from '../components/Icon.svelte'
+  import WatchList from '../components/WatchList.svelte'
   import type { AgentInfo, HealthSnapshot, ProjectSummary, RunRecord, ScheduleRecord } from '../lib/types'
 
   let { runnerName }: { runnerName: string } = $props()
@@ -348,6 +349,10 @@
             </dd>
           </dl>
         </div>
+
+        {#if !runner.run_at}
+          <WatchList scheduleName={runner.name} paused={!runner.enabled} />
+        {/if}
 
         <div class="card">
           <h2 class="card-title">Configuration</h2>

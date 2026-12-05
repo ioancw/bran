@@ -13,6 +13,7 @@ import type {
   ProjectMemory,
   ProjectSummary,
   RunRecord,
+  Watch,
   RunnerDraft,
   ScheduleRecord,
   Teammate,
@@ -272,6 +273,18 @@ export const api = {
     if (fields.delta !== undefined) body.delta = fields.delta ? 'true' : 'false'
     if (fields.alert !== undefined) body.alert = fields.alert // '' clears the bar
     return form<ScheduleRecord>(`/spa/schedules/${encodeURIComponent(name)}`, body)
+  },
+  // What wakes an automation between its scheduled runs.
+  watches: (name: string) =>
+    getJSON<{ watches: Watch[]; feeds: string[]; every_minutes: number }>(
+      `/spa/schedules/${encodeURIComponent(name)}/watches`,
+    ),
+  newWatch: (name: string, feed: string, words: string) =>
+    form<Watch>(`/spa/schedules/${encodeURIComponent(name)}/watches`, { feed, words }),
+  deleteWatch: async (id: string): Promise<void> => {
+    const url = `/spa/watches/${encodeURIComponent(id)}`
+    const r = await fetch(url, { method: 'DELETE' })
+    if (!r.ok) await raiseFor(r, url)
   },
   deleteSchedule: async (name: string): Promise<void> => {
     const url = `/spa/schedules/${encodeURIComponent(name)}`

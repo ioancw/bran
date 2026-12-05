@@ -439,7 +439,7 @@ def test_an_existing_database_gains_the_notes_columns():
     _m7_teammate_notes(conn)  # harmless twice
     row = conn.execute("SELECT notes, notes_at FROM teammates").fetchone()
     assert row["notes"] == "" and row["notes_at"] is None
-    assert _MIGRATIONS[-1] is _m7_teammate_notes
+    assert _m7_teammate_notes in _MIGRATIONS
 
 
 def test_notes_over_the_limit_are_shortened_and_the_user_can_ask_for_it(client, monkeypatch):

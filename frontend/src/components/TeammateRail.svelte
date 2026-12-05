@@ -263,7 +263,8 @@
               >
             </div>
             <div class="mate-auto-when">
-              {when(s)}{#if !s.enabled}
+              {when(s)}{#if s.watches}
+                · and on news{/if}{#if !s.enabled}
                 · paused{:else if s.next_run}
                 · {countdown(s.next_run)}{/if}
             </div>

@@ -812,6 +812,15 @@ def start_scheduler() -> None:
         _nightly_prune, trigger=CronTrigger(hour=3, minute=30),
         id="bran-internal:prune", replace_existing=True, coalesce=True, max_instances=1,
     )
+    from bran.watches import check_all, every_minutes
+
+    if every_minutes():
+        # Read the news feeds that automations are watching. Reading costs
+        # nothing; a run starts only when something new matches.
+        _scheduler.add_job(
+            check_all, trigger=IntervalTrigger(minutes=every_minutes()),
+            id="bran-internal:watches", replace_existing=True, coalesce=True, max_instances=1,
+        )
     _scheduler.start()
     log.info("scheduler started with %d jobs", len(_scheduler.get_jobs()))
 

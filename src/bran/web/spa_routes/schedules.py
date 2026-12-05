@@ -68,6 +68,10 @@ def schedule_dict(s: ScheduleRecord) -> dict[str, Any]:
         d["missed_at"] = missed_slot(s)
     except Exception:  # noqa: BLE001 — a bad stored cron simply has nothing missed
         d["missed_at"] = None
+    # How many watches can wake it between its scheduled runs.
+    from bran.persistence import list_watches
+
+    d["watches"] = len(list_watches(s.id))
     return d
 
 
@@ -204,3 +208,53 @@ async def remove_schedule(name: str) -> dict[str, Any]:
     if not remove_runner(name):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No schedule {name}")
     return {"deleted": name}
+
+
+# --- watches: an automation woken by the news ----------------------------------
+
+_WATCH_STATUS = {
+    "invalid": status.HTTP_400_BAD_REQUEST,
+    "conflict": status.HTTP_409_CONFLICT,
+    "missing": status.HTTP_404_NOT_FOUND,
+}
+
+
+@router.get("/schedules/{name}/watches")
+def watches(name: str) -> dict[str, Any]:
+    """An automation's watches, and the feeds offered by name."""
+    from bran.persistence import get_schedule, list_watches
+    from bran.watches import KNOWN_FEEDS, every_minutes, watch_dict
+
+    rec = get_schedule(name)
+    if rec is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No schedule {name}")
+    return {
+        "watches": [watch_dict(w) for w in list_watches(rec.id)],
+        "feeds": list(KNOWN_FEEDS),
+        "every_minutes": every_minutes(),
+    }
+
+
+@router.post("/schedules/{name}/watches")
+def new_watch(
+    name: str,
+    feed: Annotated[str, Form()],
+    words: Annotated[str, Form()],
+) -> dict[str, Any]:
+    """`feed` is one of the offered names or a feed's web address; `words` is
+    comma separated."""
+    from bran.watches import WatchError, create_watch, watch_dict
+
+    try:
+        return watch_dict(create_watch(name, feed, words))
+    except WatchError as e:
+        raise HTTPException(_WATCH_STATUS.get(e.kind, status.HTTP_400_BAD_REQUEST), str(e))
+
+
+@router.delete("/watches/{watch_id}")
+def delete_watch(watch_id: str) -> dict[str, Any]:
+    from bran.watches import remove_watch
+
+    if not remove_watch(watch_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such watch.")
+    return {"deleted": watch_id}

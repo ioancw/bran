@@ -386,7 +386,7 @@ def test_an_existing_database_gains_the_dataset_tables_and_keeps_its_data(tmp_pa
 
     _bring_up_to_date(conn)
 
-    assert len(_MIGRATIONS) == 7 and conn.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert len(_MIGRATIONS) == 8 and conn.execute("PRAGMA user_version").fetchone()[0] == 8
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert {"datasets", "dataset_rows"} <= tables
     assert conn.execute("SELECT value FROM app_settings WHERE key = 'user_instructions'").fetchone()[0] == "keep me"

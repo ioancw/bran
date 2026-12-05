@@ -76,7 +76,7 @@ A teammate does not change its own brief or schedule. When it thinks a change wo
 
 ### Give it more to do
 
-Ask in its chat for new repeating work ("also send me a Friday wrap at 4pm") and approve the question that follows. Or hand it an automation you already have, from the Automations list on its panel.
+Ask in its chat for new repeating work ("also send me a Friday wrap at 4pm") and approve the question that follows. Ask it to speak up between reports too ("tell me straight away if the news mentions intervention"): it will propose a watch, described under Automations. Or hand it an automation you already have, from the Automations list on its panel.
 `,
   },
   {
@@ -88,6 +88,17 @@ An automation is one agent doing one task on a schedule, with or without a teamm
 - Describe it in a sentence and bran drafts the form, or start from a template.
 - Write the schedule in plain words: "every weekday at 7am".
 - Three options change what you get. A **reviewer** checks each report against the task and sends it back once if it falls short. **Only what changed** compares with the last report and leaves out what has not moved. **Alert when** sets a bar, such as "the pound moves more than 1% in a day"; a run that crosses it is marked as an alert and notified more loudly.
+
+### Wake it on news
+
+An automation can also run when something happens. On its page, under **Also runs when**, add a watch: pick a news feed and a few words. When a new item in that feed mentions one of them, the automation runs straight away and is told what woke it, so it reports on that news instead of writing its whole usual report.
+
+- Reading the feeds costs nothing. A run only starts when something matches.
+- Only news published after you add the watch counts, and each item wakes it once.
+- Several matches at once make one run. After a run the watch rests for half an hour, then reports anything that matched meanwhile.
+- Choose words that are rare enough to mean something: "intervention" or "emergency meeting", not "rates".
+
+A teammate can ask for a watch on its own work. You approve it in the chat like any other change.
 
 **Coming up** on Today shows what runs next. A run that fails appears on Today under **Needs attention**, with what went wrong in plain words.
 `,

@@ -73,7 +73,7 @@ _DETAIL_MAX = 2000
 _NOTE_MAX = 1000
 _MAX_PENDING = 3          # open questions one teammate may have at a time
 _DECIDED_IN_PROMPT = 8    # answered questions it is reminded of
-REQUEST_KINDS = ("note", "new_automation", "change_brief", "change_schedule")
+REQUEST_KINDS = ("note", "new_automation", "change_brief", "change_schedule", "new_watch")
 # The tools every teammate gets on top of its role's (see bran.tools.team).
 TEAM_TOOLS = [
     "mcp__bran_team__ask_approval", "mcp__bran_team__read_delivery", "mcp__bran_team__save_notes",
@@ -536,13 +536,20 @@ def action_summary(action: dict[str, Any]) -> str:
         return "Replaces the standing brief."
     if kind == "change_schedule":
         return f"Moves `{action.get('automation')}` to: {humanize_cron(action.get('cron') or '')}."
+    if kind == "new_watch":
+        from bran.watches import feed_name
+
+        return (
+            f"Wakes `{action.get('automation')}` when {feed_name(action.get('feed') or '')} "
+            f"mentions: {', '.join(action.get('words') or [])}."
+        )
     return ""
 
 
 def ask(
     teammate_id: str, *, title: str, detail: str = "", kind: str = "note",
     schedule: str = "", task: str = "", brief: str = "", automation: str = "",
-    run_id: str | None = None,
+    feed: str = "", words: str = "", run_id: str | None = None,
 ) -> TeammateRequest:
     """Record something the teammate wants a yes for. Everything a later
     approval needs is checked now, so a yes cannot fail on the wording.
@@ -584,13 +591,20 @@ def ask(
         if not brief:
             raise TeammateError("`brief` is required for change_brief: the whole new brief.")
         action["brief"] = brief[:_BRIEF_MAX]
-    elif kind == "change_schedule":
+    elif kind in ("change_schedule", "new_watch"):
         mine = automations_of(teammate_id)
         name = (automation or "").strip() or (mine[0].name if len(mine) == 1 else "")
         if not any(s.name == name for s in mine):
             known = ", ".join(s.name for s in mine) or "none"
             raise TeammateError(f"`automation` must name one of your automations ({known}).")
         action["automation"] = name
+    if kind == "new_watch":
+        from bran.watches import WatchError, check_inputs
+
+        try:
+            action["feed"], action["words"] = check_inputs(feed, words)
+        except WatchError as e:
+            raise TeammateError(f"`feed`/`words`: {e}")
 
     rec = TeammateRequest(
         id=str(uuid.uuid4()), teammate_id=teammate_id, title=title,
@@ -642,6 +656,17 @@ def _carry_out(mate: TeammateRecord, q: TeammateRequest) -> str:
     if kind == "change_brief":
         update_teammate(mate.id, name=mate.name, agent=mate.agent, brief=a.get("brief") or "")
         return "replaced the standing brief"
+    if kind == "new_watch":
+        from bran.watches import WatchError, create_watch, feed_name
+
+        try:
+            w = create_watch(a.get("automation") or "", a.get("feed") or "", a.get("words") or [])
+        except WatchError as e:
+            raise TeammateError(str(e))
+        return (
+            f"`{a.get('automation')}` now also runs when {feed_name(w.url)} mentions: "
+            f"{', '.join(w.words)}"
+        )
     if kind == "change_schedule":
         current = get_schedule(a.get("automation") or "")
         if current is None or current.teammate_id != mate.id:

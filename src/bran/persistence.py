@@ -220,6 +220,25 @@ CREATE TABLE IF NOT EXISTS dataset_rows (
     data        TEXT NOT NULL,              -- one JSON object per row
     PRIMARY KEY (dataset_id, row_idx)
 );
+
+-- Watches: an automation woken by something happening, not only by its
+-- clock. A watch reads one news feed and fires its automation when a new
+-- item mentions one of `words` (JSON list). `seen` (JSON list) is the ids of
+-- items already dealt with; `checked_at` NULL = never read (the first read
+-- only learns what is there). See bran.watches.
+CREATE TABLE IF NOT EXISTS watches (
+    id          TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    words       TEXT NOT NULL DEFAULT '[]',
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    seen        TEXT NOT NULL DEFAULT '[]',
+    checked_at  TEXT,
+    fired_at    TEXT,
+    last_match  TEXT NOT NULL DEFAULT '',   -- the headline that last fired it
+    error       TEXT NOT NULL DEFAULT '',   -- why the last read failed, if it did
+    created_at  TEXT NOT NULL
+);
 """
 
 # Created after the tables AND after any migration has added the columns they
@@ -793,8 +812,92 @@ def list_schedules(project_id: str | None = None) -> list[ScheduleRecord]:
 
 def delete_schedule(name: str) -> bool:
     with _lock, _conn() as conn:
+        # Its watches go with it: they have nothing left to wake.
+        conn.execute(
+            "DELETE FROM watches WHERE schedule_id IN (SELECT id FROM schedules WHERE name = ?)",
+            (name,),
+        )
         cur = conn.execute("DELETE FROM schedules WHERE name = ?", (name,))
         return cur.rowcount > 0
+
+
+# --- watches --------------------------------------------------------------------
+
+@dataclass
+class WatchRecord:
+    id: str
+    schedule_id: str              # the automation it wakes
+    url: str                      # the news feed it reads
+    words: list[str] = field(default_factory=list)
+    enabled: bool = True
+    seen: list[str] = field(default_factory=list)
+    checked_at: str | None = None  # None = never read
+    fired_at: str | None = None
+    last_match: str = ""
+    error: str = ""
+    created_at: str = field(default_factory=utcnow_iso)
+
+
+def _row_to_watch(r: sqlite3.Row) -> WatchRecord:
+    def _list(raw: str | None) -> list[str]:
+        try:
+            data = json.loads(raw or "[]")
+        except ValueError:
+            return []
+        return [str(x) for x in data] if isinstance(data, list) else []
+
+    return WatchRecord(
+        id=r["id"], schedule_id=r["schedule_id"], url=r["url"], words=_list(r["words"]),
+        enabled=bool(r["enabled"]), seen=_list(r["seen"]), checked_at=r["checked_at"],
+        fired_at=r["fired_at"], last_match=r["last_match"] or "", error=r["error"] or "",
+        created_at=r["created_at"],
+    )
+
+
+def insert_watch(w: WatchRecord) -> None:
+    with _lock, _conn() as conn:
+        conn.execute(
+            """INSERT INTO watches
+               (id, schedule_id, url, words, enabled, seen, checked_at, fired_at, last_match,
+                error, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (w.id, w.schedule_id, w.url, json.dumps(w.words), 1 if w.enabled else 0,
+             json.dumps(w.seen), w.checked_at, w.fired_at, w.last_match, w.error, w.created_at),
+        )
+
+
+def list_watches(schedule_id: str | None = None) -> list[WatchRecord]:
+    """Oldest first. `schedule_id` None = every automation's."""
+    with _lock, _conn() as conn:
+        if schedule_id is None:
+            rows = conn.execute("SELECT * FROM watches ORDER BY created_at").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM watches WHERE schedule_id = ? ORDER BY created_at", (schedule_id,)
+            ).fetchall()
+    return [_row_to_watch(r) for r in rows]
+
+
+def get_watch(watch_id: str) -> WatchRecord | None:
+    with _lock, _conn() as conn:
+        row = conn.execute("SELECT * FROM watches WHERE id = ?", (watch_id,)).fetchone()
+    return _row_to_watch(row) if row else None
+
+
+def save_watch_state(w: WatchRecord) -> None:
+    """Store what a read of the feed changed: what has been seen, when it was
+    read and fired, and whether the read failed."""
+    with _lock, _conn() as conn:
+        conn.execute(
+            """UPDATE watches SET seen = ?, checked_at = ?, fired_at = ?, last_match = ?,
+               error = ? WHERE id = ?""",
+            (json.dumps(w.seen), w.checked_at, w.fired_at, w.last_match, w.error, w.id),
+        )
+
+
+def delete_watch(watch_id: str) -> bool:
+    with _lock, _conn() as conn:
+        return conn.execute("DELETE FROM watches WHERE id = ?", (watch_id,)).rowcount > 0
 
 
 def get_schedule(name: str) -> ScheduleRecord | None:
@@ -1764,11 +1867,16 @@ def _m7_teammate_notes(conn: sqlite3.Connection) -> None:
     _add_column_if_missing(conn, "teammates", "notes_at", "TEXT")
 
 
+def _m8_watches(conn: sqlite3.Connection) -> None:
+    """Watches: `_TABLES` creates the table; this step only marks the version
+    at which an existing database gained it."""
+
+
 # Append only. A migration never changes once released: a database that has
 # already run it will not run it again.
 _MIGRATIONS = (
     _m1_legacy_catch_up, _m2_events_to_table, _m3_answer_feedback, _m4_teammates,
-    _m5_teammate_requests, _m6_datasets, _m7_teammate_notes,
+    _m5_teammate_requests, _m6_datasets, _m7_teammate_notes, _m8_watches,
 )
 
 

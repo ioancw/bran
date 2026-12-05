@@ -90,6 +90,22 @@ export interface ScheduleRecord {
   delta?: boolean // each run sees the previous report and reports only changes
   alert?: string // natural-language significance bar; '' / absent = off
   teammate_id?: string | null // the teammate this automation works for
+  watches?: number // how many watches can wake it between scheduled runs
+}
+
+// News that wakes an automation: a feed, and words a new item must mention.
+export interface Watch {
+  id: string
+  schedule_id: string
+  url: string
+  feed: string // the feed's name, or its site
+  words: string[]
+  enabled: boolean
+  checked_at: string | null // null = not read yet
+  fired_at: string | null
+  last_match: string // the headline that last woke the automation
+  error: string // why the last read failed, '' if it did not
+  created_at: string
 }
 
 // An agent with a name, a standing brief, one chat and its own automations.

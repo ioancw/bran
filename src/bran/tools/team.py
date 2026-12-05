@@ -52,6 +52,13 @@ def _me():
         "- change_brief: replaces your standing brief. Give `brief`, the WHOLE new brief.\n"
         "- change_schedule: moves one of your automations. Give `schedule`, and "
         "`automation` (its name) when you have more than one.\n"
+        "- new_watch: wakes one of your automations between its scheduled runs, when a "
+        "news feed carries a NEW item mentioning one of your words. Give `feed` (a feed's "
+        "web address, or one of: Bloomberg Markets, Bloomberg Economics, Financial Times, "
+        "BBC Business, MarketWatch, Investing.com Economy, Investing.com Forex), `words` "
+        "(comma separated words or short phrases, matched whole, any capitals; choose "
+        "ones that are rare enough to mean something, like 'intervention' or 'emergency "
+        "meeting', not 'rates'), and `automation` when you have more than one.\n"
         "Do not ask again for something that is still waiting or was declined."
     ),
     {
@@ -59,11 +66,16 @@ def _me():
         "properties": {
             "title": {"type": "string"},
             "detail": {"type": "string"},
-            "kind": {"type": "string", "enum": ["note", "new_automation", "change_brief", "change_schedule"]},
+            "kind": {
+                "type": "string",
+                "enum": ["note", "new_automation", "change_brief", "change_schedule", "new_watch"],
+            },
             "schedule": {"type": "string"},
             "task": {"type": "string"},
             "brief": {"type": "string"},
             "automation": {"type": "string"},
+            "feed": {"type": "string"},
+            "words": {"type": "string"},
         },
         "required": ["title"],
     },
@@ -79,7 +91,8 @@ async def ask_approval(args: dict[str, Any]) -> dict[str, Any]:
             mate.id, title=args.get("title") or "", detail=args.get("detail") or "",
             kind=args.get("kind") or "note", schedule=args.get("schedule") or "",
             task=args.get("task") or "", brief=args.get("brief") or "",
-            automation=args.get("automation") or "", run_id=run.id if run else None,
+            automation=args.get("automation") or "", feed=args.get("feed") or "",
+            words=args.get("words") or "", run_id=run.id if run else None,
         )
     except TeammateError as e:
         return _err(str(e))
