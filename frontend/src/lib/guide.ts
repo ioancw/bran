@@ -74,6 +74,13 @@ A scheduled run and the chat do not share a memory, and neither remembers earlie
 
 A teammate does not change its own brief or schedule. When it thinks a change would help, a question appears in its chat with **Approve** and **Decline**. Nothing changes until you answer. On a yes, bran makes the change.
 
+### They hand work to each other
+
+Once you have more than one teammate, each knows what the others do. When one finds something that belongs to another's job, it hands it over: the Watchlist monitor spots Nvidia news and asks the Markets desk for a proper write-up. The write-up arrives in the Markets desk chat, marked as a request from the Watchlist monitor, and the monitor's own report says it handed it over.
+
+- You can ask for it directly: "get the Markets desk to write this up".
+- Each handover is a run of its own, so a teammate may make six a day, and work that was handed over cannot be handed on again.
+
 ### Give it more to do
 
 Ask in its chat for new repeating work ("also send me a Friday wrap at 4pm") and approve the question that follows. Ask it to speak up between reports too ("tell me straight away if the news mentions intervention"): it will propose a watch, described under Automations. Or hand it an automation you already have, from the Automations list on its panel.

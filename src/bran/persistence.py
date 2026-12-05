@@ -654,6 +654,33 @@ def spend_summary() -> dict[str, Any]:
     return out
 
 
+def list_handoffs(
+    *, to: str | None = None, sender: str | None = None, since: str | None = None,
+    limit: int = 20,
+) -> list[RunRecord]:
+    """Work one teammate handed to another (runs with source 'handoff'),
+    newest first: those handed `to` a teammate, by a `sender`, or both."""
+    clauses = ["source = 'handoff'"]
+    params: list[Any] = []
+    if to:
+        clauses.append("json_extract(metadata, '$.handoff.to') = ?")
+        params.append(to)
+    if sender:
+        clauses.append("json_extract(metadata, '$.handoff.from') = ?")
+        params.append(sender)
+    if since:
+        clauses.append("started_at >= ?")
+        params.append(since)
+    params.append(limit)
+    with _lock, _conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM runs WHERE " + " AND ".join(clauses)
+            + " ORDER BY started_at DESC LIMIT ?",
+            params,
+        ).fetchall()
+    return [RunRecord.from_row(r) for r in rows]
+
+
 def find_subagent_run(tool_use_id: str) -> RunRecord | None:
     """The child run recorded for an Agent-tool call (by its tool_use id)."""
     if not tool_use_id:

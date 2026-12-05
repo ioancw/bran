@@ -8,6 +8,7 @@ const SOURCE_LABELS: Record<string, string> = {
   spawn: 'Background',
   subagent: 'Sub-agent',
   manual: 'Manual',
+  handoff: 'From a teammate',
   synthesis: 'Synthesis',
 }
 
@@ -28,6 +29,8 @@ export function sourceHint(source: string | null | undefined): string {
       return 'A step another run handed to a sub-agent'
     case 'synthesis':
       return 'The combined answer bran wrote when a fan-out finished'
+    case 'handoff':
+      return 'One teammate asked another to do this'
     case 'manual':
       return 'Started by hand (Run now, CLI or API)'
     case 'chat':

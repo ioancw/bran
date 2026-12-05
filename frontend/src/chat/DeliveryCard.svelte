@@ -26,7 +26,13 @@
 <article class="card delivery">
   <header class="delivery-head">
     <Icon name="file-text" size={14} />
-    <span>{schedule ? `Delivered by ${schedule}` : 'Delivered'}</span>
+    <span
+      >{schedule?.startsWith('request from ')
+        ? `Done at the ${schedule}`
+        : schedule
+          ? `Delivered by ${schedule}`
+          : 'Delivered'}</span
+    >
     <span class="stamp ml-auto" title={fullStamp(at)}>{clock(at)}</span>
   </header>
   <a href={href('/read/' + runId)} use:link class="delivery-title">{title}</a>

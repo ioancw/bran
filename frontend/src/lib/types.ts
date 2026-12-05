@@ -36,7 +36,7 @@ export interface RunRecord {
   ended_at: string | null
   metadata: Record<string, unknown>
   project_id: string | null // null = standalone (not attached to a project)
-  source: 'chat' | 'runner' | 'spawn' | 'manual' | 'synthesis' | 'subagent' // how the run was triggered
+  source: 'chat' | 'runner' | 'spawn' | 'manual' | 'synthesis' | 'subagent' | 'handoff' // how the run was triggered
   // One-sentence human version of a failure (null unless failed/cancelled).
   error_summary?: FailureSummary | null
   schedule_id: string | null // the runner this run belongs to, if any

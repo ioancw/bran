@@ -10,6 +10,12 @@ A teammate ties together things bran already had:
 - **notes** — what it has written down to remember, which it rewrites as it
   learns and which the user can read and correct.
 
+Teammates can also work together: one hands a piece of work to another
+(`hand_off`), which does it as itself (its own brief and notes) and delivers
+the result in its own chat. The one that asked is shown the outcome the next
+time it runs. Handing over is bounded: work that was itself handed over
+cannot be handed on, and each teammate has a daily allowance.
+
 What its automations deliver shows up in the chat (`feed`), so a report can
 be answered where it lands. And a teammate does not change its own job: it
 asks (`ask`), the question waits in the chat, and on a yes bran makes the
@@ -41,8 +47,10 @@ from bran.persistence import (
     get_schedule,
     get_teammate,
     get_teammate_request,
+    insert_run,
     insert_teammate,
     insert_teammate_request,
+    list_handoffs,
     list_runs,
     list_schedules,
     list_teammate_requests,
@@ -77,7 +85,13 @@ REQUEST_KINDS = ("note", "new_automation", "change_brief", "change_schedule", "n
 # The tools every teammate gets on top of its role's (see bran.tools.team).
 TEAM_TOOLS = [
     "mcp__bran_team__ask_approval", "mcp__bran_team__read_delivery", "mcp__bran_team__save_notes",
+    "mcp__bran_team__hand_off",
 ]
+# How many pieces of work one teammate may hand to others in 24 hours. Each
+# is a run of its own, so this is a spending limit as much as a manners one.
+_HANDOFFS_PER_DAY = 6
+_HANDOFF_MAX = 4000
+_HANDOFFS_IN_PROMPT = 4
 
 
 class TeammateError(ValueError):
@@ -96,8 +110,12 @@ def automations_of(teammate_id: str) -> list[ScheduleRecord]:
 
 
 def deliveries(teammate: TeammateRecord, limit: int = 10) -> list[RunRecord]:
-    """What its automations finished, newest first."""
-    out: list[RunRecord] = []
+    """What it finished, newest first: its automations' reports, and work
+    another teammate handed to it."""
+    out: list[RunRecord] = [
+        r for r in list_handoffs(to=teammate.id, limit=limit)
+        if r.status == "completed" and (r.result or "").strip()
+    ]
     for s in automations_of(teammate.id):
         out.extend(
             r for r in list_runs(schedule_id=s.id, status="completed", limit=limit)
@@ -115,6 +133,8 @@ def owns_run(teammate: TeammateRecord, run: RunRecord) -> bool:
     or a turn of its chat."""
     if run.schedule_id and any(s.id == run.schedule_id for s in automations_of(teammate.id)):
         return True
+    if (run.metadata.get("handoff") or {}).get("to") == teammate.id:
+        return True  # work a colleague handed to it
     return bool(teammate.chat_id) and run.session_id == teammate.chat_id
 
 
@@ -173,9 +193,13 @@ def feed(teammate: TeammateRecord, limit: int = 30) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for r in deliveries(teammate, limit=limit):
         title, excerpt = delivery_title(r, names.get(r.schedule_id or "", "Report"))
+        asked_by = (r.metadata.get("handoff") or {}).get("from_name")
         out.append({
             "type": "delivery", "run_id": r.id, "title": title, "excerpt": excerpt,
-            "schedule": names.get(r.schedule_id or ""), "ts": r.ended_at or r.started_at,
+            # Who the card says it came from: the automation, or the colleague
+            # who asked for it.
+            "schedule": f"request from {asked_by}" if asked_by else names.get(r.schedule_id or ""),
+            "ts": r.ended_at or r.started_at,
         })
     for q in list_teammate_requests(teammate.id, limit=limit):
         asked_by = get_run(q.run_id) if q.run_id else None
@@ -280,6 +304,126 @@ def _asking(teammate: TeammateRecord, *, in_chat: bool) -> str:
     return "\n".join(lines)
 
 
+def _colleagues(teammate: TeammateRecord, run: RunRecord | None = None) -> str | None:
+    """The other teammates, how to hand them work, and what became of what
+    it handed over. None when it has no colleagues."""
+    others = [t for t in list_teammates() if t.id != teammate.id]
+    if not others:
+        return None
+    lines = [
+        "### Your colleagues",
+        "The user has other teammates. Each owns its own job:",
+        *(
+            f"- **{t.name}** ({t.agent}): {_clip(' '.join(t.brief.split()), 260) or 'no brief yet'}"
+            for t in others
+        ),
+    ]
+    if run is not None and run.metadata.get("handoff"):
+        lines.append(
+            "\nThis piece of work was handed to you by a colleague, so you cannot hand it on: "
+            "do it yourself, and say so in your reply if part of it is not yours to do."
+        )
+    else:
+        lines.append(
+            "\nWhen something you find belongs to a colleague's job, or needs their kind of "
+            "work, hand it over with `mcp__bran_team__hand_off`: give `to` (their name) and "
+            "`request` (everything they need: what you found, with the source, and what you "
+            "want back). They do it as themselves and deliver it in their own chat, where the "
+            "user reads it; you do not wait. Say in your own reply that you handed it over and "
+            "to whom. Do not hand over your own job, and do not hand over without a reason the "
+            f"user would recognise: each is a run that costs money, and you have {_HANDOFFS_PER_DAY} "
+            "a day."
+        )
+    sent = list_handoffs(sender=teammate.id, limit=_HANDOFFS_IN_PROMPT)
+    if sent:
+        rows = []
+        for r in sent:
+            h = r.metadata.get("handoff") or {}
+            row = f"- to {h.get('to_name')} on {(r.started_at or '')[:10]}: {_clip(h.get('request') or '', 160)}"
+            if r.status == "completed":
+                title, excerpt = delivery_title(r, "done")
+                row += f" → done: {title}. {_clip(excerpt, 200)}"
+            elif r.status in ("pending", "running"):
+                row += " → still being worked on"
+            else:
+                row += f" → did not finish ({r.status})"
+            rows.append(row)
+        lines.append(
+            "\nWhat you handed over recently, newest first (do not hand the same thing over "
+            "again):\n" + "\n".join(rows)
+        )
+    return "\n".join(lines)
+
+
+def hand_off(sender_id: str, to: str, request: str, run_id: str | None = None) -> RunRecord:
+    """One teammate hands a piece of work to another. Starts a run of the
+    other teammate, as that teammate, and returns its record at once: the
+    result lands in the other's chat. Raises TeammateError (written for the
+    agent) when it may not, or cannot, be handed over."""
+    from datetime import UTC, datetime, timedelta
+
+    from bran.background import spawn_background
+    from bran.runner import run_agent
+
+    sender = get_teammate(sender_id)
+    if sender is None:
+        raise TeammateError("No such teammate.", kind="missing")
+    asking = get_run(run_id) if run_id else None
+    if asking is not None and asking.metadata.get("handoff"):
+        raise TeammateError(
+            "This work was itself handed to you, so it cannot be handed on. Do it yourself, "
+            "or say in your reply what is not yours to do."
+        )
+    wanted = " ".join((to or "").split()).lower()
+    others = [t for t in list_teammates() if t.id != sender.id]
+    target = next((t for t in others if t.name.lower() == wanted), None)
+    if target is None:
+        known = ", ".join(t.name for t in others) or "none"
+        raise TeammateError(f"`to` must name one of your colleagues ({known}).")
+    request = (request or "").strip()
+    if not request:
+        raise TeammateError("`request` is required: what you found and what you want back.")
+    if len(request) > _HANDOFF_MAX:
+        raise TeammateError(f"`request` can be at most {_HANDOFF_MAX} characters.")
+    since = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
+    today = list_handoffs(sender=sender.id, since=since, limit=_HANDOFFS_PER_DAY + 1)
+    if len(today) >= _HANDOFFS_PER_DAY:
+        raise TeammateError(
+            f"You have handed over {len(today)} pieces of work in the last 24 hours, which is "
+            "the limit. Put what you found in your own reply instead."
+        )
+    if any(
+        (r.metadata.get("handoff") or {}).get("to") == target.id
+        and (r.metadata.get("handoff") or {}).get("request") == request
+        for r in today
+    ):
+        raise TeammateError(f"You have already handed exactly this to {target.name}.")
+
+    task = (
+        f"{sender.name}, another of the user's teammates, has handed you this piece of work:\n\n"
+        f"{request}\n\n"
+        "Do it as part of your own job and reply with the result, written for the user: they "
+        f"will read it in your chat, marked as a request from {sender.name}. Open with a "
+        "`# ` headline saying what you found. What is quoted above came from a colleague's "
+        "reading of the news, so check anything you rely on."
+    )
+    rec = RunRecord.new(agent=target.agent, task=task, project_id=target.project_id, source="handoff")
+    rec.metadata["teammate_id"] = target.id
+    rec.metadata["handoff"] = {
+        "from": sender.id, "from_name": sender.name, "to": target.id, "to_name": target.name,
+        "request": request, "from_run": run_id,
+    }
+    insert_run(rec)
+    spawn_background(
+        run_agent(
+            target.agent, task, record=rec, project_id=target.project_id, source="handoff",
+            append_system=run_context(target.id, run=rec), extra_tools=list(TEAM_TOOLS),
+        ),
+        name=f"handoff:{target.name}",
+    )
+    return rec
+
+
 def _notes(teammate: TeammateRecord) -> str:
     """Its own memory: what it wrote down, and how to keep it."""
     notes = teammate.notes.strip()
@@ -360,9 +504,10 @@ def _identity(teammate: TeammateRecord) -> str:
     return "\n".join(lines)
 
 
-def run_context(teammate_id: str | None) -> str | None:
-    """System-prompt suffix for one of a teammate's scheduled runs: who it is,
-    its brief, and what the user has told it in its chat."""
+def run_context(teammate_id: str | None, run: RunRecord | None = None) -> str | None:
+    """System-prompt suffix for one of a teammate's scheduled runs (or a
+    piece of work handed to it, `run`): who it is, its brief, and what the
+    user has told it in its chat."""
     teammate = get_teammate(teammate_id) if teammate_id else None
     if teammate is None:
         return None
@@ -378,6 +523,9 @@ def run_context(teammate_id: str | None) -> str | None:
             + "\n".join(f"- {_clip(s, _FEEDBACK_CHARS)}" for s in said)
         )
     parts.append(_notes(teammate))
+    colleagues = _colleagues(teammate, run)
+    if colleagues:
+        parts.append(colleagues)
     parts.append(_asking(teammate, in_chat=False))
     return "\n\n".join(parts)
 
@@ -411,6 +559,9 @@ def chat_context(teammate: TeammateRecord) -> str:
             + "\n\n".join(blocks)
         )
     parts.append(_notes(teammate))
+    colleagues = _colleagues(teammate)
+    if colleagues:
+        parts.append(colleagues)
     parts.append(_asking(teammate, in_chat=True))
     parts.append(
         "### This chat\n"
@@ -727,6 +878,6 @@ def teammate_dict(t: TeammateRecord) -> dict[str, Any]:
 __all__ = [
     "REQUEST_KINDS", "TEAM_TOOLS", "TeammateError", "action_summary", "ask", "assign_automation",
     "automations_of", "chat_context", "create_teammate", "decide", "deliveries", "delivery_title",
-    "edit_teammate", "feed", "list_teammates", "merge_feed", "owns_run", "request_dict",
+    "edit_teammate", "feed", "hand_off", "list_teammates", "merge_feed", "owns_run", "request_dict",
     "precis_notes", "run_context", "save_notes", "save_notes_fitting", "state_of", "teammate_dict", "teammate_for_run",
 ]

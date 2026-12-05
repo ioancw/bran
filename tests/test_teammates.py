@@ -488,3 +488,70 @@ def test_notes_over_the_limit_are_shortened_and_the_user_can_ask_for_it(client, 
 
     monkeypatch.setattr(precis, "_ask", same)
     assert client.post(f"/spa/teammates/{t.id}/notes/shorten", headers=SAME, data={}).status_code == 502
+
+
+# --- teammates handing work to each other ---------------------------------------
+
+def test_one_teammate_hands_work_to_another_who_delivers_it_in_their_own_chat(monkeypatch):
+    import asyncio
+
+    import bran.runner as runner
+    from bran.background import current_run_id
+    from bran.persistence import get_run, update_run
+    from bran.teammates import deliveries, feed, owns_run
+    from bran.tools.team import hand_off
+
+    started = []
+
+    async def fake_run(agent, task, **kw):
+        started.append((agent, task, kw))
+        return kw["record"]
+
+    monkeypatch.setattr(runner, "run_agent", fake_run)
+    monitor, auto = _mate_with_auto()
+    desk = create_teammate(name=_name("desk"), agent="finance-news", brief="Write the markets briefing.")
+    spotting = _run(schedule_id=auto.id, result="# Watchlist\nNvidia news.")
+
+    async def call(args, run_id):
+        token = current_run_id.set(run_id)
+        try:
+            out = await hand_off.handler(args)
+            await asyncio.sleep(0)  # let the handed-over run start
+            return out
+        finally:
+            current_run_id.reset(token)
+
+    # Each is told who its colleagues are and how to hand over.
+    assert desk.name in run_context(monitor.id) and "mcp__bran_team__hand_off" in run_context(monitor.id)
+
+    ask_text = "Nvidia cannot file its 10-Q (MarketWatch). Write it up for rates and FX."
+    out = asyncio.run(call({"to": desk.name.upper(), "request": ask_text}, spotting.id))
+    text = out["content"][0]["text"]
+    assert not out.get("is_error") and f"Handed to {desk.name}" in text
+
+    agent, task, kw = started[0]
+    rec = kw["record"]
+    assert agent == "finance-news" and ask_text in task and monitor.name in task
+    assert rec.source == "handoff" and rec.metadata["teammate_id"] == desk.id
+    # It works as the desk: its brief, and told this cannot be handed on.
+    assert "Write the markets briefing." in kw["append_system"]
+    assert "cannot hand it on" in kw["append_system"]
+
+    # When it finishes, it is the desk's delivery, marked with who asked.
+    rec.status, rec.result, rec.ended_at = "completed", "# Nvidia misses its filing\nWhat it means.", utcnow_iso()
+    update_run(rec)
+    assert owns_run(desk, get_run(rec.id)) and [r.id for r in deliveries(desk)] == [rec.id]
+    card = [e for e in feed(desk) if e["type"] == "delivery"][0]
+    assert card["title"] == "Nvidia misses its filing" and card["schedule"] == f"request from {monitor.name}"
+    # And the one that asked is shown how it went.
+    assert "done: Nvidia misses its filing" in run_context(monitor.id)
+
+    # Bounds: not twice, not to itself or a stranger, not onward, not without limit.
+    assert asyncio.run(call({"to": desk.name, "request": ask_text}, spotting.id)).get("is_error")
+    assert asyncio.run(call({"to": monitor.name, "request": "x"}, spotting.id)).get("is_error")
+    assert asyncio.run(call({"to": "nobody", "request": "x"}, spotting.id)).get("is_error")
+    assert asyncio.run(call({"to": monitor.name, "request": "back to you"}, rec.id)).get("is_error")
+    for i in range(5):
+        assert not asyncio.run(call({"to": desk.name, "request": f"item {i}"}, spotting.id)).get("is_error")
+    over = asyncio.run(call({"to": desk.name, "request": "one too many"}, spotting.id))
+    assert over.get("is_error") and "limit" in over["content"][0]["text"]

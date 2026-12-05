@@ -8,6 +8,7 @@ chat, or one of its automations): see `bran.teammates.TEAM_TOOLS`.
   the user answers in the teammate's chat; on a yes, bran makes the change.
 - read_delivery: the whole of a report the teammate delivered earlier.
 - save_notes: replace the teammate's own notes, its memory between runs.
+- hand_off: give a piece of work to another teammate.
 """
 
 from __future__ import annotations
@@ -159,6 +160,37 @@ async def save_notes(args: dict[str, Any]) -> dict[str, Any]:
     return _ok(f"Notes saved ({len(rec.notes)} characters). You will be shown them next time.")
 
 
+@tool(
+    "hand_off",
+    (
+        "Hand a piece of work to another of the user's teammates (your colleagues are "
+        "listed in your instructions). `to` is their name; `request` is everything they "
+        "need: what you found, with its source, and what you want back. They do it as "
+        "themselves and deliver the result in their own chat for the user; you do not "
+        "wait for it, and you are shown how it went the next time you run. Use it when "
+        "something belongs to a colleague's job, not to pass on your own."
+    ),
+    {"to": str, "request": str},
+)
+async def hand_off(args: dict[str, Any]) -> dict[str, Any]:
+    from bran.teammates import TeammateError
+    from bran.teammates import hand_off as give
+
+    mate, run = _me()
+    if mate is None:
+        return _err("this run is not working as a teammate, so it has no colleagues.")
+    try:
+        rec = give(mate.id, args.get("to") or "", args.get("request") or "", run.id if run else None)
+    except TeammateError as e:
+        return _err(str(e))
+    name = (rec.metadata.get("handoff") or {}).get("to_name")
+    return _ok(
+        f"Handed to {name} (run_id={rec.id}). They are working on it and will deliver it in "
+        "their own chat. Do not wait for it or do it yourself; say in your reply that you "
+        f"handed it to {name}."
+    )
+
+
 team_server = create_sdk_mcp_server(
-    name="bran_team", version="0.1.0", tools=[ask_approval, read_delivery, save_notes],
+    name="bran_team", version="0.1.0", tools=[ask_approval, read_delivery, save_notes, hand_off],
 )
