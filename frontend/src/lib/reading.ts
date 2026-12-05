@@ -1,4 +1,5 @@
 // Helpers for the reading view of a report (pages/Reader.svelte).
+import { plainHeadline } from './briefing'
 
 // How far into a report its title may sit: agents often open with a line or
 // two ("Briefing saved to …. Here is the full report:") before the heading.
@@ -14,7 +15,7 @@ export function splitHeadline(markdown: string): { headline: string | null; body
   // A "#" line inside a code fence is a comment, not a heading.
   const fences = text.slice(0, m.index).match(/^(```|~~~)/gm)
   if (fences && fences.length % 2 === 1) return { headline: null, body: markdown }
-  const headline = m[1].replace(/[*_`]/g, '').trim()
+  const headline = plainHeadline(m[1].replace(/[*_`]/g, '').trim())
   if (!headline) return { headline: null, body: markdown }
   const before = text.slice(0, m.index).replace(/\s+$/, '')
   const after = text.slice(m.index + m[0].length).replace(/^\s+/, '')

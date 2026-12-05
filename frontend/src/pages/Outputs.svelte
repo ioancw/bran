@@ -364,11 +364,7 @@
                 {#if isAlertResult(r)}<span class="pill err" title="This run crossed its alert bar"
                     ><Icon name="alert-triangle" size={12} />Alert</span
                   >{/if}
-                {#if runner?.delta}<span
-                    class="pill accent"
-                    title="Delta report: only what changed since the last run">Delta</span
-                  >{/if}
-                {#if badge}<span class="pill {badge.tone === 'note' ? 'mute' : badge.tone}" title={badge.hint}
+                {#if badge && badge.tone !== 'note'}<span class="pill {badge.tone}" title={badge.hint}
                     >{badge.label}</span
                   >{/if}
                 <span class="text-muted out-task" title={r.task}

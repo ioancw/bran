@@ -87,6 +87,22 @@ function highlightCode(code: string, lang: string, escape: (s: string) => string
   return escape(code)
 }
 
+type Token = ReturnType<MarkdownIt['parse']>[number]
+
+// "…so Indian bond yields rose. [Bloomberg](https://…)": a short link that
+// closes a sentence names where the sentence came from. It is set quietly, so
+// the sentence is what the eye lands on. A link inside a sentence is not one.
+function isSourceLink(tokens: Token[], idx: number): boolean {
+  const label = tokens[idx + 1]
+  if (label?.type !== 'text' || tokens[idx + 2]?.type !== 'link_close') return false
+  if (label.content.length > 28 || /\s\S+\s\S+\s/.test(label.content)) return false
+  const before = tokens[idx - 1]
+  if (before?.type !== 'text' || !/[.!?)"”’]\s+$/.test(before.content)) return false
+  return tokens
+    .slice(idx + 3)
+    .every((t) => t.type === 'text' && /^\s*(\([a-z ]{1,20}\))?\s*$/i.test(t.content))
+}
+
 function makeMd(): MarkdownIt {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false })
   const renderBlock = (code: string, lang: string) => {
@@ -138,6 +154,11 @@ function makeMd(): MarkdownIt {
         t.attrSet('data-cite-url', href)
         icon = `<img class="chip-ico" src="/spa/favicon/${encodeURIComponent(site)}" alt="" loading="lazy">`
       }
+    }
+    if (!icon && isSourceLink(tokens, idx)) {
+      t.attrJoin('class', 'src-link')
+      t.attrSet('target', '_blank')
+      t.attrSet('rel', 'noopener noreferrer')
     }
     return self.renderToken(tokens, idx, options) + icon
   }

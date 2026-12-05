@@ -9,13 +9,13 @@
   import { navigate, href, link, router } from '../lib/router.svelte'
   import { bumpActivity } from '../lib/workspace.svelte'
   import { backLink, dateline, readMinutes, splitHeadline } from '../lib/reading'
+  import { splitNotes } from '../lib/briefing'
   import { isAlertResult, isSuperseded, verificationOf, verifyBadge } from '../lib/verification'
   import Page from '../components/Page.svelte'
   import Skeleton from '../components/Skeleton.svelte'
   import ErrorBanner from '../components/ErrorBanner.svelte'
   import Prose from '../components/Prose.svelte'
   import Icon from '../components/Icon.svelte'
-  import SourceIcon from '../components/SourceIcon.svelte'
   import SourcesPanel from '../components/SourcesPanel.svelte'
   import type { RunRecord, SourceRef } from '../lib/types'
 
@@ -85,6 +85,8 @@
   })
 
   const parts = $derived(splitHeadline(run?.result ?? ''))
+  // The news leads; the notes on sourcing and checking fold away after it.
+  const split = $derived(splitNotes(parts.body))
   const headline = $derived(parts.headline || runnerName || run?.agent || 'Report')
   const kicker = $derived(
     parts.headline ? runnerName || run?.agent || '' : runnerName ? (run?.agent ?? '') : '',
@@ -94,15 +96,9 @@
   const position = $derived(editions.findIndex((r) => r.id === runId))
   const newer = $derived(position > 0 ? editions[position - 1] : null)
   const older = $derived(position >= 0 && position < editions.length - 1 ? editions[position + 1] : null)
-  // A report draws on dozens of pages; what a reader wants first is which
-  // sites, and how heavily. The full list is one click below.
-  const sites = $derived.by(() => {
-    const count: Record<string, number> = {}
-    for (const s of sources) count[s.domain] = (count[s.domain] ?? 0) + 1
-    return Object.entries(count)
-      .map(([domain, n]) => ({ domain, n }))
-      .sort((a, b) => b.n - a.n)
-  })
+  // What the report drew on, listed after it. A news feed the agent polled
+  // is plumbing, not a page a reader would open.
+  const cited = $derived(sources.filter((s) => !/^feeds?\./.test(s.domain)))
   const readable = $derived(run?.status === 'completed' && !!(run.result ?? '').trim())
 
   // Back goes to the page the reader came from. A teammate's chat is named.
@@ -192,7 +188,7 @@
       <div class="dateline">
         <span>{dateline(run.ended_at ?? run.started_at)}</span>
         <span>·</span>
-        <span>{readMinutes(parts.body)} min read</span>
+        <span>{readMinutes(split.body)} min read</span>
         {#if badge?.tone === 'note'}
           <button type="button" class="badge note tap" title={badge.hint} onclick={showNotes}>
             <Icon name="message-square" size={12} />{badge.label}
@@ -214,26 +210,32 @@
         >
       </div>
 
-      {#if sites.length}
-        <details class="sites">
-          <summary>
-            <span class="sites-row">
-              {#each sites.slice(0, 8) as s (s.domain)}
-                <span class="site"
-                  ><SourceIcon domain={s.domain} size={14} />{s.domain}{#if s.n > 1}<span class="site-n"
-                      >{s.n}</span
-                    >{/if}</span
-                >
-              {/each}
-              {#if sites.length > 8}<span class="site more">+{sites.length - 8} more</span>{/if}
-            </span>
-            <span class="sites-all">All {sources.length} sources<Icon name="chevron-down" size={13} /></span>
-          </summary>
-          <div class="sites-list"><SourcesPanel {sources} /></div>
-        </details>
-      {/if}
+      <div class="body"><Prose text={split.body} {sources} /></div>
 
-      <div class="body"><Prose text={parts.body} {sources} /></div>
+      {#if split.notes || cited.length}
+        <div class="after">
+          {#if split.notes}
+            <details class="fold">
+              <summary>
+                <span class="fold-label">About this report</span>
+                {#if split.summary}<span class="fold-hint">{split.summary}</span>{/if}
+                <Icon name="chevron-down" size={14} />
+              </summary>
+              <div class="fold-body"><Prose text={split.notes} {sources} /></div>
+            </details>
+          {/if}
+          {#if cited.length}
+            <details class="fold">
+              <summary>
+                <span class="fold-label">Sources</span>
+                <span class="fold-hint">{cited.length} {cited.length === 1 ? 'page' : 'pages'}</span>
+                <Icon name="chevron-down" size={14} />
+              </summary>
+              <div class="fold-body"><SourcesPanel sources={cited} /></div>
+            </details>
+          {/if}
+        </div>
+      {/if}
 
       {#if verification?.status === 'done' && verification.pass === false && verification.issues?.length}
         <details class="issues" bind:this={notes}>
@@ -315,62 +317,66 @@
     font-size: 13px;
     color: var(--muted);
   }
-  .sites summary {
+  /* What follows the report: how it was made and what it drew on. Quiet, and
+     closed until asked for. */
+  .after {
+    margin-top: 32px;
+    border-top: 1px solid var(--border);
+  }
+  .fold {
+    border-bottom: 1px solid var(--border);
+  }
+  .fold summary {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    align-items: baseline;
+    gap: 10px;
+    min-height: 44px;
+    padding: 11px 0;
     list-style: none;
     cursor: pointer;
+    font-size: 13px;
+    color: var(--muted);
   }
-  .sites summary::-webkit-details-marker {
+  .fold summary::-webkit-details-marker {
     display: none;
   }
-  .sites-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .site {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px 3px 7px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    font-size: 13px;
+  .fold-label {
+    flex: none;
+    font-weight: 600;
     color: var(--fg-dim);
   }
-  .site.more {
-    padding-left: 9px;
-    color: var(--muted);
+  .fold-hint {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
   }
-  .site-n {
-    font-size: 11px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
+  .fold summary :global(.icon) {
+    flex: none;
+    margin-left: auto;
+    align-self: center;
   }
-  .sites-all {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    align-self: flex-start;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--muted);
-  }
-  .sites summary:hover .sites-all {
+  .fold summary:hover .fold-label {
     color: var(--fg-bright);
   }
-  .sites[open] .sites-all :global(.icon) {
+  .fold[open] summary :global(.icon) {
     transform: rotate(180deg);
   }
-  .sites-list {
-    margin-top: 12px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+  .fold-body {
+    padding: 2px 0 16px;
+  }
+  .fold-body :global(.prose-md) {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--fg-dim);
+  }
+  .fold-body :global(.prose-md h2) {
+    font-size: 14px;
+    margin: 14px 0 6px;
+  }
+  .after + .foot {
+    margin-top: 20px;
+    border-top: 0;
+    padding-top: 0;
   }
   .badge {
     display: inline-flex;
@@ -439,12 +445,6 @@
   }
   .issues[open] summary :global(.icon) {
     transform: rotate(180deg);
-  }
-  @media (max-width: 768px) {
-    /* The count line is enough until it is opened. */
-    .sites-row {
-      display: none;
-    }
   }
   .issues ul {
     margin: 0;

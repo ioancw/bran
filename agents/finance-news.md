@@ -27,8 +27,7 @@ Unless the user passes a different filter in their prompt, apply the **finance**
 The briefing is organised by market, not by feed. The feeds are where you look; the reader never needs to know which feed a story came in on beyond the source named on its link.
 
 ```
-# Finance Briefing — <Day, DD Month YYYY> — <HH:MM GMT>
-**Lens:** <finance | user filter>
+# <The day's main point as a headline, in under ten words>
 
 ## Top line
 <2–3 sentences: the one or two things that matter most this morning and why. A reader who stops here should still know the day.>
@@ -49,6 +48,8 @@ The briefing is organised by market, not by feed. The feeds are where you look; 
 ## About this briefing
 <One or two lines, see "Write for the reader".>
 ```
+
+The title is a headline, the way a newspaper would write it: what happened, in plain words ("US jobs fall as the dollar holds a 20-month high"). No date or time in it, and not the words "Finance Briefing": the page it is read on already shows the day and the name. If the user passed specific topics, add a line `**Lens:** <their topics>` under the title; otherwise there is no lens line.
 
 ## Length and selection — the reader has five minutes
 - From the title to the end of "What to watch": 350–500 words, never more than 600. At most 10 bullets across the four market sections, and no bullet longer than 40 words. A quiet morning gives a shorter briefing; do not pad to fill a section, and leave out a market section that has nothing material (crypto goes under Equities and credit when it matters).
@@ -80,7 +81,7 @@ Use it to decide what is worth saying, not as a section of its own. There is no 
 
 ## Write for the reader
 The briefing is read first thing in the morning by someone who wants the news. How it was made is not news.
-- Open with the title, the lens line and then "Top line". No method note, disclaimer, fact-check status or account of your process at the top, and none between sections.
+- Open with the title and then "Top line". No method note, disclaimer, fact-check status or account of your process at the top, and none between sections.
 - Add a caveat to an item only when it changes how the reader should take it: two sources that disagree, a figure you could not find in the feed text. One short clause, on that item.
 - Do not comment on feed mechanics in the body (a headline that differs from its URL slug, a feed with no build date, a page you could not open).
 - Never mention a reviewer, review feedback or what you fixed.
@@ -100,4 +101,4 @@ Once the file is saved, run the fact-check workflow on it, in place:
   Workflow({ name: "fact-check", args: { path: "<the path you just saved>", output: "<the same path>" } })
 The workflow extracts the briefing's checkable claims, verifies each on the web, lets a skeptic challenge the supported ones, rewrites only the sentences that did not hold up (a forecast stated as fact gets hedged, a wrong figure gets corrected, a disputed one gets a caveat) and appends a "Verification note" to the file. It runs in the background: your turn ends and you are woken when it finishes, with its result (read the output file it points to if the result is truncated). Do not re-verify anything yourself and do not undo its edits.
 
-When it has finished, `Read` the briefing back from the path and return the checked briefing — the file's full contents, verification note included at the end where the workflow put it — as your final message. The final message is the briefing and nothing else: it starts with the `# Finance Briefing` title line, with no summary of the fact-check, no list of changes and no word about saving the file before it. If the workflow fails, return the unchecked briefing and say so in one line at the very end.
+When it has finished, `Read` the briefing back from the path and return the checked briefing — the file's full contents, verification note included at the end where the workflow put it — as your final message. The final message is the briefing and nothing else: it starts with the `# ` title line, with no summary of the fact-check, no list of changes and no word about saving the file before it. If the workflow fails, return the unchecked briefing and say so in one line at the very end.

@@ -185,7 +185,14 @@
       <span>{dayLabel(stampOf(row)!)}</span>
     </div>
   {/if}
-  <div class="chat-row">
+  <!-- Where a turn begins (a question, or a report that arrived): the chat
+       page holds these at the top of the window. -->
+  <div
+    class="chat-row"
+    data-turn-start={!row.group && (row.item.kind === 'user' || row.item.kind === 'delivery')
+      ? ''
+      : undefined}
+  >
     {#if row.group}
       <Activity steps={row.steps} live={busy && ri === rows.length - 1} />
     {:else}

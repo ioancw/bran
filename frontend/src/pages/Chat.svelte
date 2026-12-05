@@ -287,22 +287,95 @@
     opts[next].focus()
   }
 
-  // Autoscroll only while the reader is pinned to the bottom — scrolling up to
-  // re-read during a stream must never be fought. `force` (send, history load)
-  // re-pins. When unpinned mid-stream, a "↓ latest" pill offers the way back.
-  let pinned = $state(true)
+  // A reply is read from its first line, so the window holds the START of the
+  // turn: sending a message puts it at the top of the window and the reply
+  // writes itself out below, without the window chasing its last line. A
+  // reader who wants the live edge takes the "↓ latest" pill (or scrolls to
+  // the end); from then on the window follows, as long as they stay there.
+  // Opening a conversation lands on the start of its last turn the same way.
+  const TURN_TOP = 12 // px of air above the held message
+  let pinned = $state(true) // at the bottom
+  let held = false // this turn's start is being held at the top
+  let spacerEl: HTMLDivElement | undefined = $state()
+  const spacerHeight = () => spacerEl?.offsetHeight ?? 0
+  function turnStart(): { el: HTMLElement; top: number } | null {
+    const box = messagesEl
+    const all = box?.querySelectorAll<HTMLElement>('[data-turn-start]')
+    if (!box || !all?.length) return null
+    const el = all[all.length - 1]
+    return { el, top: el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop }
+  }
+  // A short reply cannot fill the window, so the message could not reach the
+  // top; blank room under the turn makes up the difference and shrinks away
+  // as the reply grows.
+  function fitSpacer() {
+    const box = messagesEl
+    const start = turnStart()
+    if (!box || !spacerEl || !start) return
+    const turn = box.scrollHeight - spacerHeight() - start.top
+    spacerEl.style.height = Math.max(0, box.clientHeight - turn - TURN_TOP) + 'px'
+  }
+  function holdTurn() {
+    held = true
+    placing++
+    requestAnimationFrame(() => {
+      fitSpacer()
+      const start = turnStart()
+      if (start) messagesEl?.scrollTo({ top: start.top - TURN_TOP, behavior: 'smooth' })
+    })
+  }
+  // A conversation just opened: the start of its last turn, or the end when
+  // that turn already fits in the window.
+  // The page goes on changing height for a moment after it opens (markdown,
+  // maths and tables render late), so the place is taken again a few times,
+  // unless the reader has started scrolling for themselves.
+  let placing = 0
+  function showLastTurn() {
+    held = false
+    if (spacerEl) spacerEl.style.height = '0px'
+    const mine = ++placing
+    const place = () => {
+      if (mine !== placing) return
+      const start = turnStart()
+      messagesEl?.scrollTo(0, start ? start.top - TURN_TOP : messagesEl.scrollHeight)
+    }
+    requestAnimationFrame(place)
+    for (const ms of [120, 350, 800, 1600]) setTimeout(place, ms)
+  }
+  $effect(() => {
+    const box = messagesEl
+    if (!box) return
+    const mineNow = () => void placing++
+    const opts = { passive: true } as const
+    box.addEventListener('wheel', mineNow, opts)
+    box.addEventListener('touchstart', mineNow, opts)
+    box.addEventListener('keydown', mineNow, opts)
+    return () => {
+      box.removeEventListener('wheel', mineNow)
+      box.removeEventListener('touchstart', mineNow)
+      box.removeEventListener('keydown', mineNow)
+    }
+  })
   function onMessagesScroll() {
     const el = messagesEl
     if (!el) return
     pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+    // Scrolled to the very end of a reply that is still arriving: follow it.
+    if (held && pinned && streaming && spacerHeight() === 0) held = false
   }
-  function scrollSoon(force = false) {
-    if (force) pinned = true
+  function scrollSoon() {
+    if (held) {
+      requestAnimationFrame(fitSpacer)
+      return
+    }
     if (!pinned) return
     requestAnimationFrame(() => messagesEl?.scrollTo(0, messagesEl.scrollHeight))
   }
   function jumpToLatest() {
+    held = false
+    placing++
     pinned = true
+    if (spacerEl) spacerEl.style.height = '0px'
     messagesEl?.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' })
   }
 
@@ -444,7 +517,7 @@
     streaming = true
     turnRunId = runId
     setLive(true, 'working…')
-    scrollSoon(true)
+    holdTurn()
     streamAbort = new AbortController()
     const epoch = viewEpoch
     let completed = false
@@ -539,7 +612,7 @@
       const fresh = unseenFeed(items, feed.events)
       if (!fresh.length) return
       for (const ev of fresh) applyEvent(items, rstate, ev)
-      scrollSoon(false)
+      scrollSoon()
     } catch {
       /* a refresh nobody asked for: the next one will do */
     }
@@ -627,7 +700,8 @@
       rstate = replay.state // indexes into the old array mean nothing now
       // Seed already-spawned ids so loading a historical fan-out never auto-fires.
       spawnRunIds(items).forEach((id) => watchedSpawnIds.add(id))
-      scrollSoon(true)
+      if (background) scrollSoon()
+      else showLastTurn()
     } catch (e) {
       if (!background && loadedId === sid) loadError = e
     } finally {
@@ -784,7 +858,7 @@
     beginTurn(items, rstate, text)
     streaming = true
     setLive(true, 'thinking…')
-    scrollSoon(true)
+    holdTurn()
 
     const fields: Record<string, string> = { prompt: text }
     if (activeChat) {
@@ -1069,6 +1143,7 @@
               <span class="pending-label">{workspace.liveLabel || 'thinking…'}</span>
             </div>
           {/if}
+          <div bind:this={spacerEl} class="turn-spacer" aria-hidden="true"></div>
         {/if}
       </div>
 
@@ -1417,6 +1492,9 @@
   }
   /* The conversation is a reading column: every turn (and the composer below)
      caps at --chat-col and centres. On narrow panes the cap is inert. */
+  .turn-spacer {
+    margin: 0 !important;
+  }
   .chat-scroll > :global(*) {
     max-width: var(--chat-col);
     margin-left: auto;

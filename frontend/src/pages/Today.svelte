@@ -7,7 +7,8 @@
   import { onReturn } from '../lib/refresh'
   import { api } from '../lib/api'
   import { href, link, navigate } from '../lib/router.svelte'
-  import { excerpt } from '../lib/reading'
+  import { excerpt, splitHeadline } from '../lib/reading'
+  import { outline } from '../lib/briefing'
   import { relativeTime, localDateTime, localClock, countdown, fmtCost } from '../lib/time'
   import { isAlertResult, isSuperseded, verifyBadge } from '../lib/verification'
   import { sourceLabel, sourceHint } from '../lib/labels'
@@ -58,7 +59,13 @@
   // the page never opens onto a void.
   const todays = $derived(outputs.filter((r) => isToday(r.started_at)))
   const deliveries = $derived(todays.length ? todays : outputs.slice(0, 3))
-  const deliveriesLabel = $derived(todays.length ? "Today's deliveries" : 'Latest deliveries')
+  // The newest one is the page's lead: its headline, its top line and the
+  // bold opening of each bullet, so opening the app is reading the briefing.
+  const lead = $derived(deliveries[0] ?? null)
+  const leadOutline = $derived(lead ? outline(lead.result ?? '') : null)
+  const leadHeadline = $derived(lead ? splitHeadline(lead.result ?? '').headline : null)
+  const rest = $derived(deliveries.slice(1))
+  const restLabel = $derived(todays.length ? 'Earlier today' : 'Before that')
 
   // Failures from the last 48h are "needs attention" — older ones are history.
   const attention = $derived(
@@ -236,48 +243,70 @@
           </section>
         {/if}
 
-        <section>
-          <div class="sec-head">
-            <span class="label-cap">{deliveriesLabel}</span>
-            <a href={href('/outputs')} use:link class="ml-auto sec-more tap"
-              >All outputs<Icon name="arrow-right" size={13} /></a
-            >
-          </div>
-          {#if deliveries.length}
-            <div class="space-y-2">
-              {#each deliveries as r (r.id)}
-                {@const badge = verifyBadge(r)}
-                <a href={href('/runs/' + r.id)} use:link class="dlv card">
-                  <header class="dlv-head">
-                    {#if !r.read_at}<span class="dot accent" title="Unread"></span>{/if}
-                    <span class="dlv-title">{titleFor(r)}</span>
-                    <span class="src src-{r.source}" title={sourceHint(r.source)}
-                      >{sourceLabel(r.source)}</span
-                    >
-                    {#if isAlertResult(r)}<span class="pill err" title="This run crossed its alert bar"
-                        ><Icon name="alert-triangle" size={12} />Alert</span
-                      >{/if}
-                    {#if runnerFor(r)?.delta}<span
-                        class="pill accent"
-                        title="Delta report: only what changed since the last run">Delta</span
-                      >{/if}
-                    {#if badge}<span class="pill {badge.tone === 'note' ? 'mute' : badge.tone}" title={badge.hint}
-                        >{badge.label}</span
-                      >{/if}
-                    <span class="ml-auto meta" title={localDateTime(r.started_at)}
-                      >{relativeTime(r.started_at)}</span
-                    >
-                  </header>
-                  <p class="dlv-snippet">{excerpt(r.result ?? '')}</p>
+        {#if lead}
+          {@const badge = verifyBadge(lead)}
+          <a href={href('/read/' + lead.id)} use:link class="lead card">
+            <div class="lead-kicker">
+              {#if !lead.read_at}<span class="dot accent" title="Unread"></span>{/if}
+              <span class="lead-name">{titleFor(lead)}</span>
+              <span title={localDateTime(lead.started_at)}>{relativeTime(lead.started_at)}</span>
+              {#if isAlertResult(lead)}<span class="pill err" title="This run crossed its alert bar"
+                  ><Icon name="alert-triangle" size={12} />Alert</span
+                >{/if}
+              {#if badge?.tone === 'warn'}<span class="pill warn" title={badge.hint}>{badge.label}</span>{/if}
+            </div>
+            {#if leadHeadline}<h2 class="lead-headline">{leadHeadline}</h2>{/if}
+            {#if leadOutline}
+              {#if leadOutline.lede}<p class="lead-lede">{leadOutline.lede}</p>{/if}
+              <div class="lead-secs">
+                {#each leadOutline.sections as sec (sec.title)}
+                  <div class="lead-sec">
+                    <div class="lead-sec-name">{sec.title}</div>
+                    <ul>
+                      {#each sec.points as p, i (i)}<li>{p}</li>{/each}
+                    </ul>
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <p class="lead-lede">{excerpt(lead.result ?? '', 420)}</p>
+            {/if}
+            <span class="lead-more">Read it in full<Icon name="arrow-right" size={13} /></span>
+          </a>
+        {:else}
+          <p class="quiet">
+            Nothing delivered yet. <a href={href('/runners')} use:link>Create an automation</a> to change that.
+          </p>
+        {/if}
+
+        {#if rest.length}
+          <section>
+            <div class="sec-head">
+              <span class="label-cap">{restLabel}</span>
+              <a href={href('/outputs')} use:link class="ml-auto sec-more tap"
+                >All outputs<Icon name="arrow-right" size={13} /></a
+              >
+            </div>
+            <div class="rest-list card">
+              {#each rest as r (r.id)}
+                <a href={href('/read/' + r.id)} use:link class="rest-row">
+                  {#if !r.read_at}<span class="dot accent" title="Unread"></span>{/if}
+                  <span class="rest-title">{splitHeadline(r.result ?? '').headline ?? titleFor(r)}</span>
+                  {#if isAlertResult(r)}<span class="pill err" title="This run crossed its alert bar"
+                      ><Icon name="alert-triangle" size={12} />Alert</span
+                    >{/if}
+                  <span class="meta" title={localDateTime(r.started_at)}
+                    >{titleFor(r)} · {relativeTime(r.started_at)}</span
+                  >
                 </a>
               {/each}
             </div>
-          {:else}
-            <p class="quiet">
-              Nothing delivered yet. <a href={href('/runners')} use:link>Create an automation</a> to change that.
-            </p>
-          {/if}
-        </section>
+          </section>
+        {:else if lead}
+          <a href={href('/outputs')} use:link class="sec-more tap"
+            >All outputs<Icon name="arrow-right" size={13} /></a
+          >
+        {/if}
       </div>
 
       <!-- Right rail: coming up + today's tally -->
@@ -301,37 +330,21 @@
 
         <div class="card-quiet">
           <div class="label-cap" style="margin-bottom: 10px;">Today's activity</div>
-          <div class="tally">
-            <div class="stat">
-              <span class="stat-num num">{stats.completed}</span>
-              <span class="stat-label">Done</span>
-            </div>
-            <div class="stat">
-              <span class="stat-num num" class:bad={stats.failed > 0}>{stats.failed}</span>
-              <span class="stat-label">Failed</span>
-            </div>
-            <div class="stat">
-              <span class="stat-num num">{stats.running}</span>
-              <span class="stat-label">Running</span>
-            </div>
-            <!-- All three spend figures come from the server and include chats,
-                 so they agree with the strip at the top of the page. -->
-            <div class="stat">
-              <span class="stat-num num">{fmtCost(health ? health.spend.today.cost : stats.cost)}</span>
-              <span class="stat-label">Spent today</span>
-            </div>
+          <p class="tally-line">
+            <span>{stats.completed} done</span>
+            <span class:bad={stats.failed > 0}>{stats.failed} failed</span>
+            <span>{stats.running} running</span>
+          </p>
+          <!-- The spend figures come from the server and include chats, so they
+               agree with the strip at the top of the page. -->
+          <p class="tally-line spend">
+            <span>{fmtCost(health ? health.spend.today.cost : stats.cost)} today</span>
             {#if health}
-              <div class="stat">
-                <span class="stat-num num">${health.spend.week.cost.toFixed(2)}</span>
-                <span class="stat-label">Last 7 days</span>
-              </div>
-              <div class="stat">
-                <span class="stat-num num">${health.spend.month.cost.toFixed(2)}</span>
-                <span class="stat-label">Last 30 days</span>
-              </div>
+              <span>${health.spend.week.cost.toFixed(2)} in 7 days</span>
+              <span>${health.spend.month.cost.toFixed(2)} in 30 days</span>
             {/if}
-          </div>
-          <a href={href('/runs')} use:link class="sec-more tap" style="margin-top: 12px;"
+          </p>
+          <a href={href('/runs')} use:link class="sec-more tap" style="margin-top: 10px;"
             >Activity log<Icon name="arrow-right" size={13} /></a
           >
         </div>
@@ -430,31 +443,127 @@
     white-space: nowrap;
   }
 
-  .dlv {
+  /* The lead: the newest briefing, readable where it stands. */
+  .lead {
     display: block;
-    padding: 14px 16px;
+    padding: 18px 20px 16px;
+    text-decoration: none;
+    color: inherit;
+  }
+  .lead:hover {
     text-decoration: none;
   }
-  .dlv:hover {
-    text-decoration: none;
-  }
-  .dlv-head {
+  .lead-kicker {
     display: flex;
     align-items: center;
-    gap: 8px;
     flex-wrap: wrap;
-    margin-bottom: 6px;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
   }
-  .dlv-title {
-    font-size: 14px;
+  .lead-name {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent-soft);
+  }
+  .lead-headline {
+    margin: 8px 0 0;
+    font-family: var(--font-prose);
+    font-size: 24px;
+    line-height: 1.22;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--fg-bright);
+    text-wrap: balance;
+  }
+  .lead-lede {
+    margin: 10px 0 0;
+    font-family: var(--font-prose);
+    font-size: 17px;
+    line-height: 1.6;
+    color: var(--fg);
+  }
+  .lead-secs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 28px;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .lead-sec-name {
+    margin-bottom: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .lead-sec ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lead-sec li {
+    padding: 3px 0;
+    font-size: 15px;
+    line-height: 1.4;
     font-weight: 500;
     color: var(--fg-bright);
   }
-  .dlv-snippet {
-    margin: 0;
+  .lead-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 16px;
     font-size: 13px;
-    line-height: 1.55;
-    color: var(--fg-dim);
+    font-weight: 500;
+    color: var(--accent-soft);
+  }
+  .lead:hover .lead-more {
+    color: var(--accent);
+  }
+  @media (max-width: 768px) {
+    .lead {
+      padding: 16px 16px 14px;
+    }
+    .lead-headline {
+      font-size: 22px;
+    }
+    .lead-secs {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+  }
+
+  .rest-list {
+    padding: 2px 14px;
+  }
+  .rest-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 9px 0;
+    text-decoration: none;
+  }
+  .rest-row + .rest-row {
+    border-top: 1px solid var(--border);
+  }
+  .rest-row:hover {
+    text-decoration: none;
+  }
+  .rest-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--fg-bright);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rest-row:hover .rest-title {
+    color: var(--accent-soft);
   }
 
   .up-list {
@@ -496,28 +605,23 @@
     color: var(--muted);
   }
 
-  .tally {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px 16px;
-  }
-  .stat {
+  /* Counts and spend are housekeeping: one quiet line each. */
+  .tally-line {
     display: flex;
-    flex-direction: column;
-    gap: 1px;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
   }
-  .stat-num {
-    font-size: 20px;
-    font-weight: 600;
-    line-height: 1.2;
-    color: var(--fg-bright);
-    letter-spacing: -0.01em;
-  }
-  .stat-num.bad {
-    color: var(--red);
-  }
-  .stat-label {
-    font-size: 12px;
+  .tally-line.spend {
     color: var(--muted);
+  }
+  .tally-line .bad {
+    color: var(--red);
+    font-weight: 600;
   }
 </style>
