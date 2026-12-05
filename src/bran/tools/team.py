@@ -7,6 +7,7 @@ chat, or one of its automations): see `bran.teammates.TEAM_TOOLS`.
 - ask_approval: ask the user before changing the job. Nothing happens until
   the user answers in the teammate's chat; on a yes, bran makes the change.
 - read_delivery: the whole of a report the teammate delivered earlier.
+- save_notes: replace the teammate's own notes, its memory between runs.
 """
 
 from __future__ import annotations
@@ -115,6 +116,36 @@ async def read_delivery(args: dict[str, Any]) -> dict[str, Any]:
     return _ok(f"[delivered {run.ended_at or run.started_at}]\n{text}")
 
 
+@tool(
+    "save_notes",
+    (
+        "Replace your notes with `notes` (markdown): the WHOLE text, not an addition. Your "
+        "notes are the only thing you remember from one run or chat to the next, and you "
+        "are shown them every time. Rewrite them when you learn something worth keeping: "
+        "add it, correct what changed, drop what no longer matters. The user can read and "
+        "edit them."
+    ),
+    {"notes": str},
+)
+async def save_notes(args: dict[str, Any]) -> dict[str, Any]:
+    from bran.teammates import TeammateError, save_notes_fitting
+
+    mate, _ = _me()
+    if mate is None:
+        return _err("this run is not working as a teammate, so it has no notes to keep.")
+    try:
+        rec, shortened = await save_notes_fitting(mate.id, args.get("notes") or "")
+    except TeammateError as e:
+        return _err(str(e))
+    if shortened:
+        return _ok(
+            "Your notes were over the limit, so they were shortened before saving. This is "
+            f"what was kept ({len(rec.notes)} characters); if something that matters is "
+            f"missing, save them again with it put back.\n\n{rec.notes}"
+        )
+    return _ok(f"Notes saved ({len(rec.notes)} characters). You will be shown them next time.")
+
+
 team_server = create_sdk_mcp_server(
-    name="bran_team", version="0.1.0", tools=[ask_approval, read_delivery],
+    name="bran_team", version="0.1.0", tools=[ask_approval, read_delivery, save_notes],
 )

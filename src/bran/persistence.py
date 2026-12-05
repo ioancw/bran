@@ -71,12 +71,16 @@ CREATE TABLE IF NOT EXISTS schedules (
 -- is steered from (`chat_id`, the SDK session; NULL until the first message)
 -- and any number of automations (schedules.teammate_id) that do its repeating
 -- work. `brief` is the standing job description: it rides in the system
--- prompt of both the chat and the scheduled runs.
+-- prompt of both the chat and the scheduled runs. `notes` is what the
+-- teammate itself has written down to remember from one run to the next
+-- (`notes_at` = when it last changed); the user can read and edit it.
 CREATE TABLE IF NOT EXISTS teammates (
     id          TEXT PRIMARY KEY,
     name        TEXT UNIQUE NOT NULL,
     agent       TEXT NOT NULL,
     brief       TEXT NOT NULL DEFAULT '',
+    notes       TEXT NOT NULL DEFAULT '',
+    notes_at    TEXT,
     chat_id     TEXT,
     project_id  TEXT,
     created_at  TEXT NOT NULL,
@@ -1129,6 +1133,8 @@ class TeammateRecord:
     project_id: str | None = None
     created_at: str = field(default_factory=utcnow_iso)
     updated_at: str = field(default_factory=utcnow_iso)
+    notes: str = ""               # what it wrote down to remember between runs
+    notes_at: str | None = None   # when the notes last changed
 
     @staticmethod
     def new(name: str, agent: str, brief: str = "", project_id: str | None = None) -> TeammateRecord:
@@ -1142,6 +1148,7 @@ def _row_to_teammate(r: sqlite3.Row) -> TeammateRecord:
         id=r["id"], name=r["name"], agent=r["agent"], brief=r["brief"] or "",
         chat_id=r["chat_id"], project_id=r["project_id"],
         created_at=r["created_at"], updated_at=r["updated_at"],
+        notes=r["notes"] or "", notes_at=r["notes_at"],
     )
 
 
@@ -1179,6 +1186,18 @@ def update_teammate(teammate_id: str, *, name: str, agent: str, brief: str) -> T
         cur = conn.execute(
             "UPDATE teammates SET name = ?, agent = ?, brief = ?, updated_at = ? WHERE id = ?",
             (name, agent, brief, utcnow_iso(), teammate_id),
+        )
+        if cur.rowcount == 0:
+            return None
+    return get_teammate(teammate_id)
+
+
+def set_teammate_notes(teammate_id: str, notes: str) -> TeammateRecord | None:
+    """Replace a teammate's notes (the whole text). None if no such teammate."""
+    with _lock, _conn() as conn:
+        cur = conn.execute(
+            "UPDATE teammates SET notes = ?, notes_at = ? WHERE id = ?",
+            (notes, utcnow_iso(), teammate_id),
         )
         if cur.rowcount == 0:
             return None
@@ -1738,11 +1757,18 @@ def _m6_datasets(conn: sqlite3.Connection) -> None:
     the version at which an existing database gained them."""
 
 
+def _m7_teammate_notes(conn: sqlite3.Connection) -> None:
+    """Teammates keep notes between runs. `_TABLES` gives a new database the
+    columns; an existing `teammates` table gains them here."""
+    _add_column_if_missing(conn, "teammates", "notes", "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(conn, "teammates", "notes_at", "TEXT")
+
+
 # Append only. A migration never changes once released: a database that has
 # already run it will not run it again.
 _MIGRATIONS = (
     _m1_legacy_catch_up, _m2_events_to_table, _m3_answer_feedback, _m4_teammates,
-    _m5_teammate_requests, _m6_datasets,
+    _m5_teammate_requests, _m6_datasets, _m7_teammate_notes,
 )
 
 

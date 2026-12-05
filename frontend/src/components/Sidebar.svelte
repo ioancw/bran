@@ -538,6 +538,17 @@
         <Icon name="sliders" size={16} class="nav-ico" />
         <span class="nav-label">Settings</span>
       </a>
+      <a
+        href={href('/help')}
+        use:link
+        class="nav-item"
+        class:active={active === 'help'}
+        aria-current={active === 'help' ? 'page' : undefined}
+        title={collapsed ? 'Guide' : undefined}
+      >
+        <Icon name="help-circle" size={16} class="nav-ico" />
+        <span class="nav-label">Guide</span>
+      </a>
     </div>
   </div>
 </aside>

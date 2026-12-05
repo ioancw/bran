@@ -101,6 +101,8 @@ export interface Teammate {
   chat_id: string | null // its one chat; null until the first message
   project_id: string | null
   created_at: string
+  notes: string // what it wrote down to remember between runs (markdown)
+  notes_at: string | null // when the notes last changed
   automations: ScheduleRecord[]
   state: 'working' | 'failed' | 'paused' | 'ready'
   next_run: string | null // soonest fire among its automations

@@ -23,7 +23,9 @@ from bran.teammates import (
     delivery_title,
     edit_teammate,
     feed,
+    precis_notes,
     request_dict,
+    save_notes,
     teammate_dict,
 )
 from bran.web.spa_routes.common import form_flag
@@ -131,6 +133,32 @@ def update(
         return teammate_dict(edit_teammate(teammate_id, name=name, agent=agent, brief=brief))
     except TeammateError as e:
         raise _http(e)
+
+
+@router.post("/teammates/{teammate_id}/notes")
+def set_notes(teammate_id: str, notes: Annotated[str, Form()] = "") -> dict[str, Any]:
+    """The user correcting what the teammate remembers (the whole text)."""
+    try:
+        return teammate_dict(save_notes(teammate_id, notes))
+    except TeammateError as e:
+        raise _http(e)
+
+
+@router.post("/teammates/{teammate_id}/notes/shorten")
+async def shorten_notes(teammate_id: str, notes: Annotated[str, Form()] = "") -> dict[str, Any]:
+    """A shorter version of `notes` (or of the saved notes) for the user to
+    look over. Nothing is saved: they save it if they like it."""
+    mate = _or_404(teammate_id)
+    text = (notes or "").strip() or mate.notes
+    if not text.strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "There are no notes to shorten.")
+    short = await precis_notes(text, target=max(400, min(3000, len(text) // 2)))
+    if short is None:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "The notes could not be shortened just now. They are unchanged.",
+        )
+    return {"notes": short, "before": len(text), "after": len(short)}
 
 
 @router.post("/teammates/{teammate_id}/automations")

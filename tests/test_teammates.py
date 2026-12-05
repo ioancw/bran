@@ -379,3 +379,112 @@ def test_a_delivery_excerpt_is_the_report_not_the_covering_note():
 
     run.result = "Rates were steady.\nNothing else moved."
     assert delivery_title(run, "morning-brief") == ("morning-brief", "Rates were steady. Nothing else moved.")
+
+
+# --- notes: what a teammate remembers between runs ------------------------------
+
+def test_a_teammate_keeps_notes_that_both_its_runs_and_its_chat_are_shown(client, monkeypatch):
+    import asyncio
+
+    import bran.notes_precis as precis
+    from bran.background import current_run_id
+    from bran.tools.team import save_notes
+
+    async def no_model(prompt):  # shortening unavailable
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(precis, "_ask", no_model)
+    t, auto = _mate_with_auto()
+    assert "You have no notes yet." in run_context(t.id)
+    run = _run(schedule_id=auto.id, result="# Brief")
+    stranger = _run(result="not a teammate's")
+
+    async def call(args, run_id):
+        token = current_run_id.set(run_id)
+        try:
+            return await save_notes.handler(args)
+        finally:
+            current_run_id.reset(token)
+
+    out = asyncio.run(call({"notes": "## Preferences\n- 5 Dec: lead with rates."}, run.id))
+    assert "Notes saved" in out["content"][0]["text"]
+    for told in (run_context(t.id), chat_context(get_teammate(t.id))):
+        assert "lead with rates" in told and "mcp__bran_team__save_notes" in told
+    # Saving replaces; too long (and not shortenable) is refused and keeps what
+    # was there; a run that is nobody's teammate has no notes.
+    asyncio.run(call({"notes": "## Preferences\n- 6 Dec: lead with FX."}, run.id))
+    assert "lead with rates" not in run_context(t.id) and "lead with FX" in run_context(t.id)
+    assert asyncio.run(call({"notes": "x" * 7000}, run.id)).get("is_error")
+    assert asyncio.run(call({"notes": "x"}, stranger.id)).get("is_error")
+    assert get_teammate(t.id).notes.endswith("lead with FX.")
+
+    # The user can read them and put them right.
+    seen = client.get(f"/spa/teammates/{t.id}", headers=SAME).json()
+    assert seen["notes"].endswith("lead with FX.") and seen["notes_at"]
+    fixed = client.post(f"/spa/teammates/{t.id}/notes", headers=SAME, data={"notes": "Lead with gilts."})
+    assert fixed.status_code == 200 and fixed.json()["notes"] == "Lead with gilts."
+    assert client.post("/spa/teammates/nobody/notes", headers=SAME, data={"notes": "x"}).status_code == 404
+
+
+def test_an_existing_database_gains_the_notes_columns():
+    import sqlite3
+
+    from bran.persistence import _MIGRATIONS, _m7_teammate_notes
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE teammates (id TEXT PRIMARY KEY, name TEXT)")
+    conn.execute("INSERT INTO teammates VALUES ('t1', 'News')")
+    _m7_teammate_notes(conn)
+    _m7_teammate_notes(conn)  # harmless twice
+    row = conn.execute("SELECT notes, notes_at FROM teammates").fetchone()
+    assert row["notes"] == "" and row["notes_at"] is None
+    assert _MIGRATIONS[-1] is _m7_teammate_notes
+
+
+def test_notes_over_the_limit_are_shortened_and_the_user_can_ask_for_it(client, monkeypatch):
+    import asyncio
+
+    import bran.notes_precis as precis
+    from bran.background import current_run_id
+    from bran.tools.team import save_notes
+
+    seen = {}
+
+    async def fake(prompt):
+        seen["prompt"] = prompt
+        return "```markdown\n## Preferences\n- 5 Dec: lead with rates.\n```"
+
+    monkeypatch.setattr(precis, "_ask", fake)
+    t, auto = _mate_with_auto()
+    run = _run(schedule_id=auto.id, result="# Brief")
+    long = "## Preferences\n- 5 Dec: lead with rates.\n" + "- said again, at length.\n" * 400
+
+    token = current_run_id.set(run.id)
+    try:
+        out = asyncio.run(save_notes.handler({"notes": long}))
+    finally:
+        current_run_id.reset(token)
+    text = out["content"][0]["text"]
+    assert not out.get("is_error") and "shortened" in text and "lead with rates" in text
+    assert get_teammate(t.id).notes == "## Preferences\n- 5 Dec: lead with rates."
+    assert "said again" in seen["prompt"]
+
+    # Notes that are filling up: the teammate is told to condense next time.
+    from bran.teammates import save_notes as keep
+
+    keep(t.id, "- a fact worth keeping.\n" * 220)
+    assert "getting long" in run_context(t.id)
+
+    # The user asks for a shorter version: offered, not saved.
+    r = client.post(f"/spa/teammates/{t.id}/notes/shorten", headers=SAME, data={})
+    assert r.status_code == 200 and r.json()["notes"].endswith("lead with rates.")
+    assert r.json()["after"] < r.json()["before"]
+    assert get_teammate(t.id).notes.startswith("- a fact worth keeping.")
+
+    # A reply that is no shorter is not an answer.
+    async def same(prompt):
+        return "- a fact worth keeping.\n" * 400
+
+    monkeypatch.setattr(precis, "_ask", same)
+    assert client.post(f"/spa/teammates/{t.id}/notes/shorten", headers=SAME, data={}).status_code == 502

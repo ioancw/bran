@@ -31,6 +31,7 @@
   import Projects from './pages/Projects.svelte'
   import ProjectDetail from './pages/ProjectDetail.svelte'
   import Settings from './pages/Settings.svelte'
+  import Help from './pages/Help.svelte'
 
   installCodeCopyHandler()
   installTableSort()
@@ -286,6 +287,8 @@
       <Projects />
     {:else if seg[0] === 'settings'}
       <Settings />
+    {:else if seg[0] === 'help'}
+      <Help section={seg[1] ?? null} />
     {:else}
       <div class="px-8 py-6">
         <EmptyState title="not found" hint="that page doesn't exist — try Ctrl+K" />

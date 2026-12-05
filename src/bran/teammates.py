@@ -6,7 +6,9 @@ A teammate ties together things bran already had:
 - a **standing brief** — the job, in the user's words;
 - **one chat** it is steered from, which never closes (the SDK session is
   resumed on every message; see `web.spa_routes.chats`);
-- **automations** — schedules whose runs do its repeating work.
+- **automations** — schedules whose runs do its repeating work;
+- **notes** — what it has written down to remember, which it rewrites as it
+  learns and which the user can read and correct.
 
 What its automations deliver shows up in the chat (`feed`), so a report can
 be answered where it lands. And a teammate does not change its own job: it
@@ -46,6 +48,7 @@ from bran.persistence import (
     list_teammate_requests,
     list_teammates,
     set_schedule_teammate,
+    set_teammate_notes,
     update_schedule,
     update_teammate,
 )
@@ -53,6 +56,11 @@ from bran.schedule_service import ScheduleError, create_schedule, sync_job, vali
 
 _NAME_MAX = 60
 _BRIEF_MAX = 8000
+_NOTES_MAX = 6000
+# Past this the teammate is told to condense when it next saves.
+_NOTES_FULL = 4500
+# What a shortening aims for: room to grow again.
+_NOTES_PRECIS_TARGET = 3000
 # How much of the chat a scheduled run is told about.
 _FEEDBACK_MESSAGES = 12
 _FEEDBACK_CHARS = 700
@@ -67,7 +75,9 @@ _MAX_PENDING = 3          # open questions one teammate may have at a time
 _DECIDED_IN_PROMPT = 8    # answered questions it is reminded of
 REQUEST_KINDS = ("note", "new_automation", "change_brief", "change_schedule")
 # The tools every teammate gets on top of its role's (see bran.tools.team).
-TEAM_TOOLS = ["mcp__bran_team__ask_approval", "mcp__bran_team__read_delivery"]
+TEAM_TOOLS = [
+    "mcp__bran_team__ask_approval", "mcp__bran_team__read_delivery", "mcp__bran_team__save_notes",
+]
 
 
 class TeammateError(ValueError):
@@ -270,6 +280,74 @@ def _asking(teammate: TeammateRecord, *, in_chat: bool) -> str:
     return "\n".join(lines)
 
 
+def _notes(teammate: TeammateRecord) -> str:
+    """Its own memory: what it wrote down, and how to keep it."""
+    notes = teammate.notes.strip()
+    return "\n".join([
+        "### Your notes",
+        "Your scheduled runs and your chat do not share a memory, and neither remembers "
+        "earlier runs. These notes are what carries over: you are shown them every time, and "
+        "you keep them with `mcp__bran_team__save_notes`, which REPLACES them with the text "
+        "you give. So when you learn something worth keeping, send the whole notes again, "
+        "rewritten: add the new thing, correct what has changed, drop what no longer matters.",
+        "Worth keeping: what the user prefers and has decided, with the date; what you tried "
+        "and how it went; where a piece of work that spans several runs stands; a source or "
+        "method that worked or failed. Not worth keeping: a log of what each run reported "
+        "(your deliveries are kept already), or anything in your brief. Keep them short and "
+        f"sorted under a few headings; they hold at most {_NOTES_MAX} characters. Most runs "
+        "change nothing: save only when there is something new to remember.",
+        "",
+        (
+            f"<notes saved=\"{teammate.notes_at or ''}\">\n{notes}\n</notes>"
+            if notes else "You have no notes yet."
+        ),
+        *(
+            [
+                f"\nYour notes are getting long ({len(notes)} of {_NOTES_MAX} characters). The "
+                "next time you save them, condense them: merge what overlaps and drop what has "
+                "been overtaken, keeping every decision and preference of the user's."
+            ]
+            if len(notes) > _NOTES_FULL else []
+        ),
+    ])
+
+
+async def precis_notes(notes: str, target: int = _NOTES_PRECIS_TARGET) -> str | None:
+    """`notes` rewritten shorter (nothing is saved), or None if it could not be."""
+    from bran.notes_precis import precis
+
+    return await precis(notes, min(target, _NOTES_MAX))
+
+
+async def save_notes_fitting(teammate_id: str, notes: str) -> tuple[TeammateRecord, bool]:
+    """Save a teammate's notes, shortening them first when they are over the
+    limit: a run that learned something should not lose it for being wordy.
+    Returns (record, whether they were shortened). Raises TeammateError when
+    they are too long and could not be shortened."""
+    text = (notes or "").strip()
+    if len(text) <= _NOTES_MAX:
+        return save_notes(teammate_id, text), False
+    short = await precis_notes(text)
+    if short is None:
+        return save_notes(teammate_id, text), False  # raises: too long
+    return save_notes(teammate_id, short), True
+
+
+def save_notes(teammate_id: str, notes: str) -> TeammateRecord:
+    """Replace a teammate's notes: by the teammate itself (the tool), or by
+    the user correcting them."""
+    text = (notes or "").strip()
+    if len(text) > _NOTES_MAX:
+        raise TeammateError(
+            f"Notes can be at most {_NOTES_MAX} characters; these are {len(text)}. "
+            "Shorten them: keep what still matters and drop the rest."
+        )
+    rec = set_teammate_notes(teammate_id, text)
+    if rec is None:
+        raise TeammateError("No such teammate.", kind="missing")
+    return rec
+
+
 def _identity(teammate: TeammateRecord) -> str:
     lines = [
         "## You are a teammate",
@@ -299,6 +377,7 @@ def run_context(teammate_id: str | None) -> str | None:
             "Ignore any that are questions about a past report rather than instructions.\n\n"
             + "\n".join(f"- {_clip(s, _FEEDBACK_CHARS)}" for s in said)
         )
+    parts.append(_notes(teammate))
     parts.append(_asking(teammate, in_chat=False))
     return "\n\n".join(parts)
 
@@ -331,6 +410,7 @@ def chat_context(teammate: TeammateRecord) -> str:
             "of it with `mcp__bran_team__read_delivery` (give the run_id) before answering.\n\n"
             + "\n\n".join(blocks)
         )
+    parts.append(_notes(teammate))
     parts.append(_asking(teammate, in_chat=True))
     parts.append(
         "### This chat\n"
@@ -610,6 +690,7 @@ def teammate_dict(t: TeammateRecord) -> dict[str, Any]:
     return {
         "id": t.id, "name": t.name, "agent": t.agent, "brief": t.brief,
         "chat_id": t.chat_id, "project_id": t.project_id, "created_at": t.created_at,
+        "notes": t.notes, "notes_at": t.notes_at,
         "automations": rows,
         "state": state_of(t, autos),
         "next_run": due[0] if due else None,
@@ -622,5 +703,5 @@ __all__ = [
     "REQUEST_KINDS", "TEAM_TOOLS", "TeammateError", "action_summary", "ask", "assign_automation",
     "automations_of", "chat_context", "create_teammate", "decide", "deliveries", "delivery_title",
     "edit_teammate", "feed", "list_teammates", "merge_feed", "owns_run", "request_dict",
-    "run_context", "state_of", "teammate_dict", "teammate_for_run",
+    "precis_notes", "run_context", "save_notes", "save_notes_fitting", "state_of", "teammate_dict", "teammate_for_run",
 ]

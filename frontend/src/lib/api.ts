@@ -140,6 +140,15 @@ export const api = {
     form<Teammate>('/spa/teammates', fields),
   updateTeammate: (id: string, fields: { name: string; agent: string; brief: string }) =>
     form<Teammate>(`/spa/teammates/${encodeURIComponent(id)}`, fields),
+  // Correct what the teammate remembers (the whole text).
+  teammateNotes: (id: string, notes: string) =>
+    form<Teammate>(`/spa/teammates/${encodeURIComponent(id)}/notes`, { notes }),
+  // A shorter version of the notes to look over; nothing is saved.
+  shortenNotes: (id: string, notes: string) =>
+    form<{ notes: string; before: number; after: number }>(
+      `/spa/teammates/${encodeURIComponent(id)}/notes/shorten`,
+      { notes },
+    ),
   // What belongs in its chat besides the conversation: reports and questions.
   teammateFeed: (id: string) =>
     getJSON<{ events: ChatEvent[] }>(`/spa/teammates/${encodeURIComponent(id)}/feed`),

@@ -13,6 +13,7 @@
   import { onReturn } from '../lib/refresh'
   import Icon from './Icon.svelte'
   import Section from './Section.svelte'
+  import Prose from './Prose.svelte'
   import type { AgentInfo, ScheduleRecord, TeammateDetail } from '../lib/types'
 
   let {
@@ -77,6 +78,43 @@
       toast(errorText(e), 'err')
     } finally {
       saving = false
+    }
+  }
+  // Its notes are its memory between runs. The user can put them right.
+  let editingNotes = $state(false)
+  let notes = $state('')
+  let savingNotes = $state(false)
+  function startNotes() {
+    if (!mate) return
+    notes = mate.notes
+    editingNotes = true
+  }
+  async function saveNotes() {
+    if (!mate || savingNotes) return
+    savingNotes = true
+    try {
+      const next = await api.teammateNotes(mate.id, notes)
+      mate = { ...mate, ...next }
+      editingNotes = false
+    } catch (e) {
+      toast(errorText(e), 'err')
+    } finally {
+      savingNotes = false
+    }
+  }
+  // A shorter version, put in the box to look over: saving is still theirs.
+  let shortening = $state(false)
+  async function shortenNotes() {
+    if (!mate || shortening || !notes.trim()) return
+    shortening = true
+    try {
+      const res = await api.shortenNotes(mate.id, notes)
+      notes = res.notes
+      toast(`Shortened from ${res.before} to ${res.after} characters. Check it, then save.`, 'ok')
+    } catch (e) {
+      toast(errorText(e), 'err')
+    } finally {
+      shortening = false
     }
   }
   async function assign(schedule: string, attach: boolean) {
@@ -159,6 +197,55 @@
     {/if}
   </Section>
 
+  <Section label="Notes">
+    {#snippet action()}
+      {#if !editingNotes}
+        <button class="btn-icon" title="Edit its notes" aria-label="Edit its notes" onclick={startNotes}>
+          <Icon name="pencil" size={13} />
+        </button>
+      {/if}
+    {/snippet}
+    {#if editingNotes}
+      <form
+        class="mate-form"
+        onsubmit={(e) => {
+          e.preventDefault()
+          void saveNotes()
+        }}
+      >
+        <textarea class="field" rows="10" maxlength="6000" aria-label="{mate.name}'s notes" bind:value={notes}
+        ></textarea>
+        <div class="mate-form-actions">
+          <span class="text-muted notes-count">{notes.length} / 6000</span>
+          <button
+            type="button"
+            class="btn-ghost btn-sm"
+            disabled={shortening || notes.trim().length < 400}
+            title="Offer a shorter version that keeps your decisions and preferences"
+            onclick={shortenNotes}>{shortening ? 'Shortening…' : 'Shorten'}</button
+          >
+          <button type="button" class="btn-ghost btn-sm" onclick={() => (editingNotes = false)}>Cancel</button
+          >
+          <button type="submit" class="btn-primary btn-sm" disabled={savingNotes}>
+            {savingNotes ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </form>
+    {:else if mate.notes.trim()}
+      <div class="mate-notes"><Prose text={mate.notes} /></div>
+      {#if mate.notes_at}
+        <p class="text-muted rail-note" title={localDateTime(mate.notes_at)}>
+          Updated {relativeTime(mate.notes_at)}
+        </p>
+      {/if}
+    {:else}
+      <p class="text-muted rail-note">
+        Nothing yet. It writes down what it learns about the job here, and reads it before every run.
+        <a href={href('/help/teammates')} use:link>How notes work</a>
+      </p>
+    {/if}
+  </Section>
+
   <Section label="Automations">
     {#if mate.automations.length}
       <ul class="mate-list">
@@ -235,6 +322,21 @@
 {/if}
 
 <style>
+  .notes-count {
+    margin-right: auto;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .mate-notes :global(.prose-md) {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .mate-notes :global(.prose-md h1),
+  .mate-notes :global(.prose-md h2),
+  .mate-notes :global(.prose-md h3) {
+    font-size: 13px;
+    margin: 10px 0 4px;
+  }
   .mate-asked {
     font-size: 13px;
     padding: 4px 0 4px 8px;
