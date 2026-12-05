@@ -121,8 +121,12 @@ def _delta_append_system(schedule_id: str | None) -> str | None:
     if not schedule_id:
         return None
     from bran.persistence import list_runs
+    from bran.watches import was_woken
 
-    prior = list_runs(schedule_id=schedule_id, status="completed", limit=1)
+    # The last full report: a short note written when a watch woke the runner
+    # is not the report to compare against.
+    recent = list_runs(schedule_id=schedule_id, status="completed", limit=12)
+    prior = [r for r in recent if not was_woken(r.task)][:1]
     if not prior or not (prior[0].result or "").strip():
         return None
     prev = prior[0].result.strip()
@@ -359,6 +363,7 @@ async def _fire(
         f" [retry {attempt}/{SETTINGS.runner_retries}]" if attempt else "",
     )
     from bran.teammates import TEAM_TOOLS, run_context
+    from bran.watches import was_woken
 
     # A teammate's run can ask before changing its job, and read its reports.
     extra_tools = list(TEAM_TOOLS) if (rec is not None and rec.teammate_id) else None
@@ -369,7 +374,10 @@ async def _fire(
             # what the user has told it in its chat.
             run_context(rec.teammate_id) if rec is not None else None,
             _project_append_system(project_id),
-            _delta_append_system(schedule_id) if (rec is not None and rec.delta) else None,
+            # Woken by a watch: the run is about one piece of news, so "only
+            # what changed since the last report" does not apply to it.
+            _delta_append_system(schedule_id)
+            if (rec is not None and rec.delta and not was_woken(task)) else None,
             _alert_append_system(rec.alert) if (rec is not None and rec.alert.strip()) else None,
         ) if p
     ]

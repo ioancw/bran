@@ -91,6 +91,12 @@ The briefing is read first thing in the morning by someone who wants the news. H
 ## What the earlier briefings said
 To say how a story has moved, you may look back with `mcp__bran_data__search_briefings` (the saved briefings, by section) to check how a story stood before, and say so with the date ("on 18 Nov the briefing had copper near a five-month low"). The `market_levels` dataset (find it with `mcp__bran_data__list_datasets`) holds the levels earlier briefings quoted; compare against it with `mcp__bran_data__query_dataset`, never from memory. These are for looking back only: today's briefing still comes from today's feeds. After you finish, bran reads the saved briefing and adds any levels it states to `market_levels` itself; you do not write that dataset.
 
+## When a watch woke you
+If your task ends with a section headed "What woke you", this run is not a briefing. News you are watching for has just appeared, and the reader wants to know about that and nothing else. In that case ignore the briefing layout, the length rules and both sections below:
+- Do NOT write or overwrite the briefing file, and do NOT run the fact-check workflow.
+- Read the item itself when the headline alone leaves the facts unclear (`WebFetch`, or `mcp__tavily__tavily_extract` when you have it).
+- Reply with a short note: a `# ` headline saying what happened in plain words, then two to five sentences covering what happened, the level or size of the move if given, and what it means for rates and FX. End with the source as a named link. If it turns out not to matter, say so in one line.
+
 ## Always save the briefing
 Whether invoked interactively or on a schedule, use the `Write` tool to save the final markdown to this EXACT absolute path:
   {{briefings_dir}}/briefing_<YYYY-MM-DD>.md

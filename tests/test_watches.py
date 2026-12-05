@@ -189,3 +189,33 @@ def test_a_teammate_can_ask_for_a_watch_and_a_yes_makes_it():
     done = decide(q.id, approve=True)
     assert "Bloomberg Markets" in done.outcome and "intervention, yen" in done.outcome
     assert [w.words for w in list_watches(auto.id)] == [["intervention", "yen"]]
+
+
+def test_a_note_written_on_waking_is_not_taken_for_the_days_report():
+    from bran.persistence import RunRecord, insert_run, utcnow_iso
+    from bran.scheduler import _delta_append_system
+    from bran.watches import event_task, was_woken
+
+    auto = _auto("Write the morning briefing.")
+    w = create_watch(auto.name, FEED, "intervention")
+
+    def done(task: str, result: str) -> RunRecord:
+        r = RunRecord.new(agent="finance-news", task=task, source="runner")
+        r.status, r.result, r.schedule_id = "completed", result, auto.id
+        r.started_at = r.ended_at = utcnow_iso()
+        insert_run(r)
+        return r
+
+    done(auto.task, "# The full briefing\nRates, FX and the rest.")
+    note_task = event_task(auto.task, w, [({"id": "a", "title": "Japan intervenes", "summary": "", "link": ""}, ["intervention"])])
+    assert was_woken(note_task) and not was_woken(auto.task)
+    done(note_task, "# Japan intervenes\nA short note.")
+
+    # Tomorrow's briefing is compared with the last full one, not the note.
+    told = _delta_append_system(auto.id)
+    assert "The full briefing" in told and "A short note." not in told
+    # And the agent that writes the briefing knows a woken run is not one.
+    from bran.agents import get_agent
+
+    prompt = get_agent("finance-news").system_prompt
+    assert "When a watch woke you" in prompt and "Do NOT write or overwrite the briefing file" in prompt

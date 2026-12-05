@@ -61,11 +61,14 @@
   const deliveries = $derived(todays.length ? todays : outputs.slice(0, 3))
   // The newest one is the page's lead: its headline, its top line and the
   // bold opening of each bullet, so opening the app is reading the briefing.
-  const lead = $derived(deliveries[0] ?? null)
+  // A short note written when a watch woke an automation is news, but it is
+  // not the day's report: it is listed, and the report keeps the lead.
+  const woken = (r: RunRecord) => (r.task ?? '').includes('## What woke you')
+  const lead = $derived(deliveries.find((r) => !woken(r)) ?? deliveries[0] ?? null)
   const leadOutline = $derived(lead ? outline(lead.result ?? '') : null)
   const leadHeadline = $derived(lead ? splitHeadline(lead.result ?? '').headline : null)
-  const rest = $derived(deliveries.slice(1))
-  const restLabel = $derived(todays.length ? 'Earlier today' : 'Before that')
+  const rest = $derived(deliveries.filter((r) => r.id !== lead?.id))
+  const restLabel = $derived(todays.length ? 'Also today' : 'Before that')
 
   // Failures from the last 48h are "needs attention" — older ones are history.
   const attention = $derived(
@@ -294,6 +297,10 @@
                   <span class="rest-title">{splitHeadline(r.result ?? '').headline ?? titleFor(r)}</span>
                   {#if isAlertResult(r)}<span class="pill err" title="This run crossed its alert bar"
                       ><Icon name="alert-triangle" size={12} />Alert</span
+                    >{/if}
+                  {#if woken(r)}<span
+                      class="pill accent"
+                      title="Written when news it was watching for appeared">News</span
                     >{/if}
                   <span class="meta" title={localDateTime(r.started_at)}
                     >{titleFor(r)} · {relativeTime(r.started_at)}</span
