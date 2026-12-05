@@ -1742,6 +1742,9 @@ a.cite:hover .cite-n {
     left: 0;
     bottom: calc(var(--tabbar-h) + var(--safe-bottom));
     height: auto;
+    /* The drawer's own header already clears the status bar (.side-head):
+       clearing it here as well left a blank band twice the height. */
+    padding-top: 0;
     width: min(86vw, 340px);
     z-index: 230;
     transform: translateX(-105%);

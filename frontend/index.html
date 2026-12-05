@@ -2,13 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- viewport-fit=cover lets the app paint under the notch and read the
-         safe-area insets (themes.css --safe-top/--safe-bottom). -->
+    <!-- viewport-fit=cover lets the app read the safe-area insets
+         (themes.css --safe-top/--safe-bottom): the home indicator at the
+         foot, and the notch when the phone is on its side. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>bran</title>
     <meta name="theme-color" content="#0e0e10" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Launched from the home screen, the page starts BELOW the status bar
+         ("default"), which takes the theme colour. Painting under it
+         ("black-translucent") made iPhones lay the page out one status bar
+         short: the tab bar floated above the foot of the screen, and the
+         system blurred the page title under the clock. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="bran" />
     <link rel="manifest" href="/static/manifest.webmanifest?v=2" />
     <script>
