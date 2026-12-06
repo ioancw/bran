@@ -145,11 +145,20 @@ What it tells you is stored in bran on your own server, like any other chat.
     id: 'onedrive',
     title: 'Saving to OneDrive',
     body: `
-Any report can be saved to your OneDrive as a file you can open anywhere.
+Reports, and the files in a project, can be saved to your OneDrive.
 
 - At the foot of a report, press **Save to OneDrive**. A minute or so later it reads **Saved to OneDrive**, and that opens the file.
 - Files go in a folder called **bran**, in a subfolder named after the automation or agent that wrote the report, with the date at the start of the name. To put them somewhere else, go to **Settings** and change **Save reports in**, for example to Documents/bran.
 - To save everything without pressing anything, tick, in the same place, **Save every report an automation or teammate delivers**. New reports are picked up within about ten minutes.
+
+### A project's files
+
+The worksheets, documents and uploads in a project's **Files** panel can be saved too.
+
+- The small upload arrow beside a file saves that one. **Save all to OneDrive** saves every file in the project. A green tick shows a file is saved, and opens it in OneDrive.
+- Or ask in the project's chat: "save the Alleyns papers to OneDrive in a folder called Alleyns".
+- They go in a folder named after the project (or the name you gave), inside the same place as reports.
+- A single file can be up to 1 MB.
 
 It only ever adds files. It cannot read, change, move or delete anything already in your OneDrive, and it will not overwrite: a report that is already there is left as it is. Reports about your mail and calendar are never saved there.
 `,

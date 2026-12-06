@@ -200,7 +200,8 @@ def test_the_filer_can_only_upload_what_bran_hands_it_and_never_overwrite():
 
     filer = get_agent("filer")
     assert filer.private and set(filer.tools) == {
-        "Read", f"{MS365}__sharepoint_folder_search", f"{MS365}__sharepoint_create_folder", UPLOAD_TOOL,
+        "Read", f"{MS365}__read_resource", f"{MS365}__sharepoint_search",
+        f"{MS365}__sharepoint_create_folder", UPLOAD_TOOL,
     }
     denied = set(build_options_for(filer).disallowed_tools)
     for t in ("sharepoint_delete_item", "sharepoint_update_file", "sharepoint_move_item", "outlook_send_mail"):
@@ -242,30 +243,41 @@ def test_a_report_is_filed_once_and_what_happened_is_kept_on_it(client, monkeypa
 
     async def fake_run(agent, task, **kw):
         seen.update(agent=agent, task=task, **kw)
-        path = task.split("`sha256:")[1].split("`")[0].split(":", 1)[1]
-        seen["bytes"] = open(path, "rb").read()
+        names = [ln.split("`")[1] for ln in task.splitlines() if ln.startswith("- File name:")]
+        paths = [ln.split("`sha256:")[1].split("`")[0].split(":", 1)[1] for ln in task.splitlines() if "`sha256:" in ln]
+        seen["bytes"] = open(paths[0], "rb").read()
         rec = RunRecord.new(agent=agent, task=task, source=kw["source"])
         rec.status = "completed"
-        rec.result = json.dumps({"saved": True, "already": False, "url": "https://onedrive.test/x", "error": ""})
+        rec.result = json.dumps({"driveId": "DRIVE123456", "folder": "x", "files": [
+            {"name": n, "saved": True, "already": False, "url": f"https://onedrive.test/{i}", "error": ""}
+            for i, n in enumerate(names)
+        ]})
         return rec
 
     monkeypatch.setattr(runner, "run_agent", fake_run)
     monkeypatch.setenv("BRAN_FILING", "1")
     r = report()
     filed = asyncio.run(filing.file_run(r.id))
-    assert filed["status"] == "saved" and filed["url"] == "https://onedrive.test/x"
+    assert filed["status"] == "saved" and filed["url"] == "https://onedrive.test/0"
     assert filed["folder"] == f"bran/{auto.name}" and filed["name"].endswith(" Dollar a 21-month high.md")
     assert seen["agent"] == "filer" and seen["source"] == "filing" and seen["notify"] is False
     assert seen["bytes"].decode() == r.result + "\n" and f"`{filed['folder']}`" in seen["task"]
     assert get_run(r.id).metadata["filed"]["status"] == "saved"
-    assert not (outbox_dir() / r.id).exists()  # nothing is left lying in the outbox
+    assert not any(outbox_dir().iterdir())  # nothing is left lying in the outbox
+    # The first save does not know the drive; it is learned and used from then on.
+    assert "not yet known" in seen["task"]
+    asyncio.run(filing.file_run(report(result="# Again\nBody.").id))
+    assert "driveId `DRIVE123456`" in seen["task"]
 
     # Mail is never filed; a failure is recorded with its reason.
     assert asyncio.run(filing.file_run(report(agent="inbox", schedule_id=None).id))["status"] == "failed"
 
     async def failing(agent, task, **kw):
         rec = RunRecord.new(agent=agent, task=task, source=kw["source"])
-        rec.status, rec.result = "completed", '{"saved": false, "error": "The folder could not be created."}'
+        name = [ln.split("`")[1] for ln in task.splitlines() if ln.startswith("- File name:")][0]
+        rec.status, rec.result = "completed", json.dumps(
+            {"files": [{"name": name, "saved": False, "error": "The folder could not be created."}]}
+        )
         return rec
 
     monkeypatch.setattr(runner, "run_agent", failing)
@@ -300,3 +312,68 @@ def test_a_report_is_filed_once_and_what_happened_is_kept_on_it(client, monkeypa
     # From the page: asking starts it; a run with nothing to save is refused.
     assert client.post(f"/spa/runs/{bad.id}/file", headers=SAME).json() == {"status": "saving"}
     assert client.post("/spa/runs/nope/file", headers=SAME).status_code == 404
+
+
+def test_a_projects_files_are_saved_by_the_page_or_by_asking_in_its_chat(client, monkeypatch):
+    import bran.runner as runner
+    from bran import filing
+    from bran.background import current_project_id
+    from bran.persistence import ProjectRecord, RunRecord, insert_project
+    from bran.project_files import save_upload
+    from bran.tools.projects import save_files_to_onedrive
+
+    project = ProjectRecord.new(name=f"11 Plus: {uuid.uuid4().hex[:6]}", description="")
+    insert_project(project)
+    for name in ("paper-1.html", "paper-1-answers.html", "notes.pdf"):
+        save_upload(project.id, name, f"<p>{name}</p>".encode())
+    save_upload(project.id, "huge.html", b"x" * 1_200_000)
+
+    batches = []
+
+    async def fake_run(agent, task, **kw):
+        names = [ln.split("`")[1] for ln in task.splitlines() if ln.startswith("- File name:")]
+        batches.append((task, names))
+        rec = RunRecord.new(agent=agent, task=task, source=kw["source"])
+        rec.status = "completed"
+        rec.result = json.dumps({"driveId": "DRIVE123456", "files": [
+            {"name": n, "saved": n != "notes.pdf", "url": "https://onedrive.test/f", "error": "It was refused."}
+            for n in names
+        ]})
+        return rec
+
+    monkeypatch.setattr(runner, "run_agent", fake_run)
+    monkeypatch.setenv("BRAN_FILING", "1")
+    filing.set_root("bran")
+
+    done = asyncio.run(filing.file_project_files(project.id, None))
+    task, names = batches[0]
+    folder = f"bran/{filing.safe_name(project.name, 80)}"
+    assert sorted(names) == ["notes.pdf", "paper-1-answers.html", "paper-1.html"] and f"`{folder}`" in task
+    assert "Step 5 may NOT be used" in task and "may be used for it" in task  # a pdf, and small text
+    assert done["paper-1.html"]["status"] == "saved" and done["paper-1.html"]["folder"] == folder
+    assert done["notes.pdf"]["error"] == "It was refused." and "1 MB" in done["huge.html"]["error"]
+
+    listed = {f["name"]: f["filed"] for f in client.get(f"/spa/projects/{project.id}/files", headers=SAME).json()}
+    assert listed["paper-1.html"]["url"] == "https://onedrive.test/f" and listed["huge.html"]["status"] == "failed"
+
+    # Asked for in the project's chat: named files, into the folder the user said.
+    async def ask(args, project_id):
+        token = current_project_id.set(project_id)
+        try:
+            out = await save_files_to_onedrive.handler(args)
+            await asyncio.sleep(0.05)  # let the save run
+            return out["content"][0]["text"]
+        finally:
+            current_project_id.reset(token)
+
+    said = asyncio.run(ask({"files": ["paper-1.html", "paper-1-answers.html"], "folder": "Alleyns"}, project.id))
+    assert "Saving 2 files" in said and "`bran/Alleyns`" in said
+    assert sorted(batches[-1][1]) == ["paper-1-answers.html", "paper-1.html"] and "`bran/Alleyns`" in batches[-1][0]
+    assert "No such file" in asyncio.run(ask({"files": ["nope.html"]}, project.id))
+    assert "not in a project" in asyncio.run(ask({"files": []}, None))
+
+    # From the Files panel.
+    r = client.post(f"/spa/projects/{project.id}/files/save-to-onedrive", headers=SAME, data={"names": "notes.pdf"})
+    assert r.status_code == 200 and r.json() == {"folder": folder, "files": ["notes.pdf"]}
+    bad = client.post(f"/spa/projects/{project.id}/files/save-to-onedrive", headers=SAME, data={"names": "x"})
+    assert bad.status_code == 400

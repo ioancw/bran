@@ -117,7 +117,7 @@ def project_detail(project_id: str) -> dict[str, Any]:
             for c in chats
         ],
         "memories": [asdict(m) for m in list_project_memories(project_id)],
-        "files": list_project_files(project_id),
+        "files": files_with_filed(project_id),
         "schedules": [asdict(s) for s in list_schedules(project_id=project_id)],
         # Activity = the project's autonomous/background runs (runner fires,
         # spawns) — NOT interactive chat turns, which live in Recents above.
@@ -235,10 +235,44 @@ def remove_memory(project_id: str, entry_id: str) -> dict[str, Any]:
 # Project working files — managed-upload folder the agents read on demand.
 # ---------------------------------------------------------------------------
 
+def files_with_filed(project_id: str) -> list[dict[str, Any]]:
+    from bran.filing import project_filed
+
+    filed = project_filed(project_id)
+    return [{**f, "filed": filed.get(f["name"])} for f in list_project_files(project_id)]
+
+
 @router.get("/projects/{project_id}/files")
 def project_files(project_id: str) -> list[dict[str, Any]]:
+    """The project's files, each with where it was saved in OneDrive, if it
+    has been (`filed`)."""
     project_or_404(project_id)
-    return list_project_files(project_id)
+    return files_with_filed(project_id)
+
+
+@router.post("/projects/{project_id}/files/save-to-onedrive")
+async def save_project_files_to_onedrive(
+    project_id: str,
+    names: Annotated[str, Form()] = "",
+    folder: Annotated[str, Form()] = "",
+) -> dict[str, Any]:
+    """Start saving the project's files to OneDrive: those in `names` (one
+    per line), or all of them. Answers at once; the file list shows each
+    one's progress."""
+    from bran import filing
+    from bran.background import spawn_background
+
+    project_or_404(project_id)
+    wanted = [n.strip() for n in names.splitlines() if n.strip()]
+    try:
+        where, chosen = filing.project_plan(project_id, wanted or None, folder)
+    except filing.FilingError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    spawn_background(
+        filing.file_project_files(project_id, [p.name for p in chosen], folder),
+        name=f"filing:project:{project_id}",
+    )
+    return {"folder": where, "files": [p.name for p in chosen]}
 
 
 @router.post("/projects/{project_id}/files")

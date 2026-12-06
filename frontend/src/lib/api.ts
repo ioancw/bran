@@ -282,6 +282,12 @@ export const api = {
   setFilingAuto: (auto: boolean) => form<FilingState>('/spa/filing', { auto: auto ? 'true' : 'false' }),
   // The OneDrive folder reports are saved in, e.g. "Documents/bran".
   setFilingRoot: (root: string) => form<FilingState>('/spa/filing', { root }),
+  // Save a project's files to OneDrive: those named, or all of them.
+  saveProjectFiles: (projectId: string, names: string[] = []) =>
+    form<{ folder: string; files: string[] }>(
+      `/spa/projects/${encodeURIComponent(projectId)}/files/save-to-onedrive`,
+      { names: names.join('\n') },
+    ),
   fileRun: (id: string) => form<{ status: string }>(`/spa/runs/${encodeURIComponent(id)}/file`, {}),
   // Today's calendar and what is waiting in the mail.
   diary: () => getJSON<Diary>('/spa/diary'),

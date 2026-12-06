@@ -119,4 +119,54 @@ async def save_project_summary(args: dict[str, Any]) -> dict[str, Any]:
     return _ok(f"Saved the summary for project '{project.name}'.")
 
 
-PROJECT_TOOLS = [get_project_activity, save_project_summary]
+@tool(
+    "save_files_to_onedrive",
+    (
+        "Save files from THIS project's Files folder into the user's OneDrive, when the user "
+        "asks for that. `files` is a list of file names exactly as they appear in the project's "
+        "files (leave it empty to save every file in the project). `folder` is the folder name "
+        "to put them in, such as 'Alleyns'; leave it empty to use the project's name. The folder "
+        "is created inside the place the user has chosen for bran's files in their OneDrive. "
+        "This only ever adds files: nothing in OneDrive is changed or overwritten. It starts the "
+        "save and returns at once; each file takes up to a minute, and the project's Files panel "
+        "shows when each is saved. You cannot read or list the user's OneDrive, and this is the "
+        "only way you can put anything there. Tell the user the folder the files are going to."
+    ),
+    {
+        "type": "object",
+        "properties": {
+            "files": {"type": "array", "items": {"type": "string"}},
+            "folder": {"type": "string"},
+        },
+    },
+)
+async def save_files_to_onedrive(args: dict[str, Any]) -> dict[str, Any]:
+    from bran import filing
+    from bran.background import current_project_id, spawn_background
+
+    project_id = current_project_id.get()
+    if not project_id:
+        return _ok(
+            "Error: this chat is not in a project, so there are no project files to save. "
+            "A report can be saved from its own page (Save to OneDrive)."
+        )
+    names = [str(n).strip() for n in (args.get("files") or []) if str(n).strip()]
+    folder = str(args.get("folder") or "").strip()
+    try:
+        where, chosen = filing.project_plan(project_id, names or None, folder)
+    except filing.FilingError as e:
+        return _ok(f"Error: {e}")
+    spawn_background(
+        filing.file_project_files(project_id, [p.name for p in chosen], folder),
+        name=f"filing:project:{project_id}",
+    )
+    return _ok(
+        f"Saving {len(chosen)} file{'s' if len(chosen) != 1 else ''} to the user's OneDrive, in the "
+        f"folder `{where}`: " + ", ".join(p.name for p in chosen[:20])
+        + (" and more" if len(chosen) > 20 else "")
+        + ". This runs in the background and takes a few minutes; the project's Files panel "
+        "marks each file as it is saved. Tell the user the folder, and that they can check there."
+    )
+
+
+PROJECT_TOOLS = [get_project_activity, save_project_summary, save_files_to_onedrive]

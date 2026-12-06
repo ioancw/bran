@@ -254,6 +254,7 @@ export interface ProjectFile {
   size_human: string
   modified: number
   path: string
+  filed?: Filed | null // where it was saved in OneDrive, if it has been
 }
 
 // One entry on the Artifacts page: a project file, or a document saved

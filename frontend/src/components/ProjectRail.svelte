@@ -344,6 +344,39 @@
     e.preventDefault()
     onopenfile?.(name)
   }
+  // Saving files to OneDrive: one, or all. Each file's row says how it went;
+  // while any is being saved the project is read again every few seconds.
+  let canFile = $state(false)
+  let filing = $state(false)
+  $effect(() => {
+    api
+      .filing()
+      .then((f) => (canFile = f.enabled))
+      .catch(() => {})
+  })
+  const savingAny = $derived((data?.files ?? []).some((f) => f.filed?.status === 'saving'))
+  async function saveToDrive(names: string[] = []) {
+    if (filing) return
+    filing = true
+    try {
+      const res = await api.saveProjectFiles(projectId, names)
+      toast(
+        `Saving ${res.files.length} ${res.files.length === 1 ? 'file' : 'files'} to OneDrive, in ${res.folder}.`,
+        'ok',
+      )
+      await load()
+    } catch (e) {
+      toast(errorText(e), 'err')
+    } finally {
+      filing = false
+    }
+  }
+  $effect(() => {
+    if (!savingAny) return
+    const t = setInterval(() => void load(), 5000)
+    return () => clearInterval(t)
+  })
+
   async function removeFile(name: string) {
     if (
       !(await confirmDialog(
@@ -391,6 +424,38 @@
               ><Icon name="file" size={12} /><span class="file-text">{f.name}</span></a
             >
             <span class="file-size">{f.size_human}</span>
+            {#if canFile}
+              {#if f.filed?.status === 'saved' && f.filed.url}
+                <a
+                  class="btn-icon filed-ok"
+                  href={f.filed.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Saved to OneDrive in {f.filed.folder}. Open it there."
+                  aria-label="{f.name} is saved to OneDrive; open it there"
+                  ><Icon name="circle-check" size={13} /></a
+                >
+              {:else if f.filed?.status === 'saved'}
+                <span
+                  class="btn-icon filed-ok"
+                  title="Saved to OneDrive in {f.filed.folder}"
+                  aria-label="{f.name} is saved to OneDrive"><Icon name="circle-check" size={13} /></span
+                >
+              {:else if f.filed?.status === 'saving'}
+                <span class="file-size" title="Being saved to OneDrive">saving…</span>
+              {:else}
+                <button
+                  class="btn-icon"
+                  class:danger={f.filed?.status === 'failed'}
+                  disabled={filing}
+                  title={f.filed?.status === 'failed'
+                    ? `Not saved to OneDrive: ${f.filed.error} Press to try again.`
+                    : `Save ${f.name} to OneDrive`}
+                  aria-label="Save {f.name} to OneDrive"
+                  onclick={() => saveToDrive([f.name])}><Icon name="upload" size={13} /></button
+                >
+              {/if}
+            {/if}
             <a
               class="btn-icon"
               href={fileUrl(f.name) + '?download=1'}
@@ -407,6 +472,16 @@
           </div>
         {/each}
       </div>
+      {#if canFile}
+        <button
+          class="btn-ghost btn-sm save-all"
+          disabled={filing || savingAny}
+          title="Copy every file here into your OneDrive. Nothing there is changed."
+          onclick={() => saveToDrive()}
+        >
+          <Icon name="upload" size={13} />{savingAny ? 'Saving to OneDrive…' : 'Save all to OneDrive'}
+        </button>
+      {/if}
     {:else}
       <div class="rail-empty" style="margin-bottom: 10px;">No files yet.</div>
     {/if}
@@ -761,6 +836,12 @@
 {/if}
 
 <style>
+  .filed-ok {
+    color: var(--green);
+  }
+  .save-all {
+    margin: -2px 0 10px -8px;
+  }
   .rail-help {
     font-size: 12px;
     line-height: 1.45;
