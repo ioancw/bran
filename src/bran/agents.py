@@ -351,6 +351,16 @@ def agent_from_spec(spec: AgentSpec, specs: dict[str, AgentSpec]) -> Agent:
     )
 
 
+def _extra_dirs(tools: list[str]) -> list[str]:
+    from bran.permissions import UPLOAD_TOOL, outbox_dir
+
+    if UPLOAD_TOOL not in tools:
+        return []
+    box = outbox_dir()
+    box.mkdir(parents=True, exist_ok=True)
+    return [str(box)]
+
+
 def _hooks_for(tools: list[str]) -> dict[str, Any]:
     """The guards every agent runs behind, plus the filing guard for one that
     can upload to the user's storage (see bran.permissions)."""
@@ -454,6 +464,10 @@ def build_options_for(
         session_id=session_id,
         max_turns=max_turns if max_turns is not None else agent.max_turns,
         cwd=str(SETTINGS.project_root),
+        # The filer uploads a file by naming it, and the upload tool will only
+        # take a file from a folder the session has been given: the outbox
+        # lies outside the working folder, so it is given by name.
+        add_dirs=_extra_dirs(allowed),
         hooks=dict(agent.hooks) if agent.hooks else None,
         # Project settings only. bran depends on .claude/ under cwd for slash
         # commands and skills — but the USER's ~/.claude settings (permission

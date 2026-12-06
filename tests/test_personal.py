@@ -203,6 +203,9 @@ def test_the_filer_can_only_upload_what_bran_hands_it_and_never_overwrite():
         "Read", f"{MS365}__read_resource", f"{MS365}__sharepoint_search",
         f"{MS365}__sharepoint_create_folder", UPLOAD_TOOL,
     }
+    # Its session is given the outbox, or the upload tool refuses the file; no other agent's is.
+    assert [str(d) for d in build_options_for(filer).add_dirs] == [str(outbox_dir())]
+    assert not build_options_for(get_agent("finance-news")).add_dirs
     denied = set(build_options_for(filer).disallowed_tools)
     for t in ("sharepoint_delete_item", "sharepoint_update_file", "sharepoint_move_item", "outlook_send_mail"):
         assert f"{MS365}__{t}" in denied
