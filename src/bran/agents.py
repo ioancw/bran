@@ -199,7 +199,10 @@ def session_tools(agent: Agent) -> list[str]:
 # refused by its permission mode, and the lists below take the tools away
 # altogether: a whole server when the agent uses none of it, and otherwise
 # every tool that sends, deletes or changes something.
-PERSONAL_SERVERS = ("mcp__claude_ai_Gmail", "mcp__claude_ai_Google_Calendar", "mcp__claude_ai_Google_Drive")
+PERSONAL_SERVERS = (
+    "mcp__claude_ai_Gmail", "mcp__claude_ai_Google_Calendar", "mcp__claude_ai_Google_Drive",
+    "mcp__claude_ai_Microsoft_365",
+)
 PERSONAL_NEVER = tuple(
     f"mcp__claude_ai_Gmail__{t}" for t in (
         "send_message", "reply", "forward", "trash_message", "trash_thread", "untrash_message",
@@ -212,6 +215,16 @@ PERSONAL_NEVER = tuple(
 ) + tuple(
     f"mcp__claude_ai_Google_Calendar__{t}" for t in (
         "create_event", "update_event", "delete_event", "respond_to_event",
+    )
+) + tuple(
+    f"mcp__claude_ai_Microsoft_365__{t}" for t in (
+        "outlook_send_mail", "outlook_send_draft", "outlook_forward_mail",
+        "outlook_batch_delete_messages", "outlook_trash_thread", "outlook_untrash_thread",
+        "outlook_batch_modify_labels", "outlook_modify_labels", "outlook_modify_thread_labels",
+        "outlook_create_label", "outlook_update_label", "outlook_delete_label",
+        "outlook_create_event", "outlook_update_event", "outlook_delete_event",
+        "outlook_respond_to_event", "sharepoint_delete_item", "sharepoint_move_item",
+        "sharepoint_rename_item", "sharepoint_copy_item", "sharepoint_update_file",
     )
 )
 
@@ -332,10 +345,25 @@ def agent_from_spec(spec: AgentSpec, specs: dict[str, AgentSpec]) -> Agent:
         skills=list(spec.skills),
         max_turns=spec.max_turns,
         budget_usd=spec.budget_usd,
-        hooks=_WRITE_CONFINEMENT_HOOKS,
+        hooks=_hooks_for(tools),
         source=_source_label(spec.path),
         private=spec.private,
     )
+
+
+def _hooks_for(tools: list[str]) -> dict[str, Any]:
+    """The guards every agent runs behind, plus the filing guard for one that
+    can upload to the user's storage (see bran.permissions)."""
+    from bran.permissions import FILING_TOOL_MATCHER, UPLOAD_TOOL, filing_guard_hook
+
+    if UPLOAD_TOOL not in tools:
+        return _WRITE_CONFINEMENT_HOOKS
+    return {
+        "PreToolUse": [
+            *_WRITE_CONFINEMENT_HOOKS["PreToolUse"],
+            HookMatcher(matcher=FILING_TOOL_MATCHER, hooks=[filing_guard_hook]),
+        ],
+    }
 
 
 _REGISTRY: dict[str, Agent] = {}

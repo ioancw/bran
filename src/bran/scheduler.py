@@ -829,8 +829,15 @@ def start_scheduler() -> None:
             check_all, trigger=IntervalTrigger(minutes=every_minutes()),
             id="bran-internal:watches", replace_existing=True, coalesce=True, max_instances=1,
         )
-    from bran import diary
+    from bran import diary, filing
 
+    if filing.enabled():
+        # Save newly delivered reports to the user's OneDrive, when they have
+        # switched that on (the sweep does nothing otherwise).
+        _scheduler.add_job(
+            filing.sweep, trigger=IntervalTrigger(minutes=10),
+            id="bran-internal:filing", replace_existing=True, coalesce=True, max_instances=1,
+        )
     if diary.enabled():
         # Today's calendar and what is waiting in the mail, for the Today page.
         for hour, minute in diary.times():

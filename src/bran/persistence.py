@@ -762,7 +762,7 @@ def list_runs(
         # The steps a run handed to sub-agents: one workflow records dozens,
         # which would crowd the runs someone actually started out of the page.
         # Likewise the diary's own refreshes (bran.diary): plumbing, not work.
-        clauses.append("(source IS NULL OR source NOT IN ('subagent', 'diary'))")
+        clauses.append("(source IS NULL OR source NOT IN ('subagent', 'diary', 'filing'))")
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY started_at DESC LIMIT ?"

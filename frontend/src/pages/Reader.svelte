@@ -17,7 +17,9 @@
   import Prose from '../components/Prose.svelte'
   import Icon from '../components/Icon.svelte'
   import SourcesPanel from '../components/SourcesPanel.svelte'
-  import type { RunRecord, SourceRef } from '../lib/types'
+  import { toast } from '../lib/toast.svelte'
+  import { errorText } from '../lib/errors'
+  import type { Filed, RunRecord, SourceRef } from '../lib/types'
 
   let { runId }: { runId: string } = $props()
 
@@ -128,6 +130,43 @@
     notes.open = true
     notes.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
+
+  // Saving the report to OneDrive. Where it went is kept on the run; while a
+  // save is under way the run is read again every few seconds.
+  let canFile = $state(false)
+  $effect(() => {
+    api
+      .filing()
+      .then((f) => (canFile = f.enabled))
+      .catch(() => {})
+  })
+  const filed = $derived((run?.metadata?.filed as Filed | undefined) ?? null)
+  let asking = $state(false)
+  async function saveToDrive() {
+    if (!run || asking) return
+    asking = true
+    try {
+      await api.fileRun(run.id)
+      run = { ...run, metadata: { ...run.metadata, filed: { status: 'saving' } } }
+    } catch (e) {
+      toast(errorText(e), 'err')
+    } finally {
+      asking = false
+    }
+  }
+  $effect(() => {
+    if (filed?.status !== 'saving' || !run) return
+    const id = run.id
+    const t = setInterval(() => {
+      api
+        .run(id)
+        .then((r) => {
+          if (run?.id === id) run = r
+        })
+        .catch(() => {})
+    }, 4000)
+    return () => clearInterval(t)
+  })
 
   function discuss() {
     if (!run) return
@@ -255,6 +294,29 @@
         <button class="btn-outline" onclick={discuss}
           ><Icon name="message-square" size={14} />Discuss in chat</button
         >
+        {#if canFile}
+          {#if filed?.status === 'saved' && filed.url}
+            <a
+              class="btn-ghost"
+              href={filed.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="{filed.folder}/{filed.name}"><Icon name="circle-check" size={14} />Saved to OneDrive</a
+            >
+          {:else if filed?.status === 'saved'}
+            <span class="filed" title="{filed.folder}/{filed.name}"
+              ><Icon name="circle-check" size={14} />Saved to OneDrive</span
+            >
+          {:else if filed?.status === 'saving'}
+            <span class="filed">Saving to OneDrive…</span>
+          {:else}
+            <button class="btn-ghost" disabled={asking} onclick={saveToDrive}>
+              <Icon name="download" size={14} />{filed?.status === 'failed'
+                ? 'Try saving again'
+                : 'Save to OneDrive'}
+            </button>
+          {/if}
+        {/if}
         <a href={href('/runs/' + run.id)} use:link class="btn-ghost">How it was made</a>
         {#if older}
           <a href={href('/read/' + older.id)} use:link class="btn-ghost ml-auto">
@@ -262,11 +324,27 @@
           </a>
         {/if}
       </footer>
+      {#if canFile && filed?.status === 'failed'}
+        <p class="filed-err">It was not saved to OneDrive: {filed.error || 'the save did not finish.'}</p>
+      {/if}
     </article>
   {/if}
 </Page>
 
 <style>
+  .filed {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .filed-err {
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--red);
+  }
   .back {
     display: inline-flex;
     align-items: center;

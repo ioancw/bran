@@ -80,7 +80,7 @@ def _recent_auth_failure() -> dict[str, Any] | None:
     for r in list_runs(limit=40):
         if r.started_at < since:
             return None
-        if r.status == "completed" and r.source not in ("subagent", "diary"):
+        if r.status == "completed" and r.source not in ("subagent", "diary", "filing"):
             return None
         text = (r.error or "") + (r.result or "")
         if r.status == "failed" and any(m in text for m in _AUTH_FAILURE):

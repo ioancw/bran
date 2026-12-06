@@ -197,3 +197,54 @@ def make_write_confinement_hook(roots: list[Path] | None = None):
 
 # Default hook bound to bran's home dirs, reused across agents.
 confine_writes_hook = make_write_confinement_hook()
+
+
+# --- filing to the user's cloud storage -----------------------------------------
+# The `filer` agent copies finished reports into the user's OneDrive. It is
+# handed text that agents wrote from the web, so what it can be talked into
+# is bounded here, in code, not by its instructions:
+#   - it reads only the outbox, where bran puts the one file to be saved;
+#   - it uploads only from the outbox, and never over a file that exists.
+
+UPLOAD_TOOL = "mcp__claude_ai_Microsoft_365__sharepoint_upload_file"
+FILING_TOOL_MATCHER = f"Read|{UPLOAD_TOOL}"
+
+
+def outbox_dir() -> Path:
+    return SETTINGS.bran_home / "outbox"
+
+
+def _deny(reason: str) -> dict[str, Any]:
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
+async def filing_guard_hook(
+    input: dict[str, Any], tool_use_id: str | None, context: Any
+) -> dict[str, Any]:
+    name = input.get("tool_name") or ""
+    args = input.get("tool_input") or {}
+    box = outbox_dir()
+    if name == "Read":
+        target = _resolve(str(args.get("file_path") or ""))
+        if target is None or not _is_within(target, [box]):
+            return _deny(f"This agent may only read files in {box}.")
+        return {}
+    if name == UPLOAD_TOOL:
+        if str(args.get("conflictBehavior") or "fail").lower() == "replace":
+            return _deny(
+                "Overwriting a file is not allowed. Leave conflictBehavior out: if a file of "
+                "that name exists, report that it is already saved."
+            )
+        ref = str(args.get("contentBase64") or "")
+        if ref.startswith("sha256:"):
+            path = ref.split(":", 2)[2] if ref.count(":") >= 2 else ""
+            target = _resolve(path)
+            if target is None or not _is_within(target, [box]):
+                return _deny(f"Only files in {box} may be uploaded.")
+    return {}

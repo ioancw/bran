@@ -8,6 +8,7 @@ import type {
   ChatEvent,
   ChatSummary,
   Diary,
+  FilingState,
   ProjectDetail,
   LibraryItem,
   ProjectFile,
@@ -275,6 +276,13 @@ export const api = {
     if (fields.alert !== undefined) body.alert = fields.alert // '' clears the bar
     return form<ScheduleRecord>(`/spa/schedules/${encodeURIComponent(name)}`, body)
   },
+  // Saving reports to OneDrive: is it available, and is every delivered
+  // report saved without being asked.
+  filing: () => getJSON<FilingState>('/spa/filing'),
+  setFilingAuto: (auto: boolean) => form<FilingState>('/spa/filing', { auto: auto ? 'true' : 'false' }),
+  // The OneDrive folder reports are saved in, e.g. "Documents/bran".
+  setFilingRoot: (root: string) => form<FilingState>('/spa/filing', { root }),
+  fileRun: (id: string) => form<{ status: string }>(`/spa/runs/${encodeURIComponent(id)}/file`, {}),
   // Today's calendar and what is waiting in the mail.
   diary: () => getJSON<Diary>('/spa/diary'),
   refreshDiary: () => form<Diary>('/spa/diary/refresh', {}),

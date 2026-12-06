@@ -9,11 +9,46 @@
   import Icon from '../components/Icon.svelte'
   import Page from '../components/Page.svelte'
   import Skeleton from '../components/Skeleton.svelte'
-  import type { HealthSnapshot, NotifyRules, NotifyState } from '../lib/types'
+  import type { FilingState, HealthSnapshot, NotifyRules, NotifyState } from '../lib/types'
 
   let instructions = $state('')
   let health = $state<HealthSnapshot | null>(null)
   let healthFailed = $state(false)
+  // Saving reports to OneDrive: on a report's page by hand, or all of them.
+  let filing = $state<FilingState | null>(null)
+  let filingRoot = $state('')
+  let rootState = $state<'idle' | 'saving' | 'saved'>('idle')
+  let rootError = $state('')
+  $effect(() => {
+    api
+      .filing()
+      .then((f) => {
+        filing = f
+        filingRoot = f.root
+      })
+      .catch(() => {})
+  })
+  async function saveFilingRoot() {
+    if (!filing || rootState === 'saving') return
+    rootError = ''
+    rootState = 'saving'
+    try {
+      filing = await api.setFilingRoot(filingRoot)
+      filingRoot = filing.root
+      rootState = 'saved'
+      setTimeout(() => (rootState = 'idle'), 1800)
+    } catch (e) {
+      rootError = errorText(e)
+      rootState = 'idle'
+    }
+  }
+  async function setFilingAuto(on: boolean) {
+    try {
+      filing = await api.setFilingAuto(on)
+    } catch {
+      filing = filing ? { ...filing } : filing // the box goes back to what is stored
+    }
+  }
   let loaded = $state(false)
   let error = $state<string | null>(null) // load failure — banner with retry
   let saveError = $state('') // save failure — inline, so retry can't reload over typed text
@@ -278,6 +313,47 @@
             <dd class:muted={!health.integrations.webhook}>
               {health.integrations.webhook ? 'Configured' : 'Not set'}
             </dd>
+            {#if filing?.enabled}
+              <dt>OneDrive</dt>
+              <dd>
+                <form
+                  class="filing-root"
+                  onsubmit={(e) => {
+                    e.preventDefault()
+                    void saveFilingRoot()
+                  }}
+                >
+                  <label for="filing-root">Save reports in</label>
+                  <input
+                    id="filing-root"
+                    class="field"
+                    placeholder="bran"
+                    maxlength="200"
+                    bind:value={filingRoot}
+                  />
+                  <button
+                    type="submit"
+                    class="btn-outline btn-sm"
+                    disabled={rootState === 'saving' || filingRoot.trim() === filing.root}
+                  >
+                    {rootState === 'saved' ? 'Saved' : rootState === 'saving' ? 'Saving…' : 'Save'}
+                  </button>
+                </form>
+                <p class="filing-note">
+                  A folder in your OneDrive, such as <code>Documents/bran</code>. Each automation gets its own
+                  folder inside it. Folders that do not exist are created.
+                </p>
+                {#if rootError}<p class="filing-note bad" role="alert">{rootError}</p>{/if}
+                <label class="filing-auto">
+                  <input
+                    type="checkbox"
+                    checked={filing.auto}
+                    onchange={(e) => setFilingAuto(e.currentTarget.checked)}
+                  />
+                  Save every report an automation or teammate delivers
+                </label>
+              </dd>
+            {/if}
           </dl>
           <div class="defs-head">Paths</div>
           <dl class="defs">
@@ -328,6 +404,31 @@
 </Page>
 
 <style>
+  .filing-root {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filing-root .field {
+    flex: 1;
+    min-width: 160px;
+  }
+  .filing-note {
+    margin: 6px 0 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .filing-note.bad {
+    color: var(--red);
+  }
+  .filing-auto {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
   .rules {
     display: flex;
     flex-direction: column;

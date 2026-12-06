@@ -24,6 +24,7 @@ from bran.api import build_app
 
 SAME = {"sec-fetch-site": "same-origin"}
 GMAIL, CAL, DRIVE = "mcp__claude_ai_Gmail", "mcp__claude_ai_Google_Calendar", "mcp__claude_ai_Google_Drive"
+MS365 = "mcp__claude_ai_Microsoft_365"
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +38,7 @@ def test_every_other_agent_has_the_personal_accounts_taken_away():
         if agent.private:
             continue
         opts = build_options_for(agent)
-        assert {GMAIL, CAL, DRIVE} <= set(opts.disallowed_tools), agent.name
+        assert {GMAIL, CAL, DRIVE, MS365} <= set(opts.disallowed_tools), agent.name
         assert not [t for t in opts.allowed_tools if t.startswith("mcp__claude_ai_")], agent.name
     # …including a teammate's extra tools, which do not open them either.
     from bran.teammates import TEAM_TOOLS
@@ -53,9 +54,16 @@ def test_the_inbox_agent_reads_and_drafts_and_can_do_nothing_else():
     allowed, denied = set(opts.allowed_tools), set(opts.disallowed_tools)
     assert f"{GMAIL}__search_threads" in allowed and f"{GMAIL}__create_draft" in allowed
     assert f"{CAL}__list_events" in allowed
+    # It reads OneDrive files too, and cannot change them.
+    assert {f"{MS365}__sharepoint_search", f"{MS365}__read_resource"} <= allowed
+    # (a new, empty folder is the one thing it may add)
+    assert f"{MS365}__sharepoint_create_folder" in allowed
+    assert not [t for t in allowed if t.startswith(MS365) and any(w in t for w in ("upload", "delete", "move", "rename", "update", "copy", "send", "create_event", "create_draft", "create_label"))]
     # Nothing that sends, deletes or changes; no web, no files, no shell, no Drive.
-    assert set(PERSONAL_NEVER) <= denied and not set(PERSONAL_NEVER) & allowed
-    assert DRIVE in denied
+    # (by name, or with the whole server it belongs to)
+    assert all(t in denied or t.rsplit('__', 1)[0] in denied for t in PERSONAL_NEVER)
+    assert not set(PERSONAL_NEVER) & allowed
+    assert DRIVE in denied and f"{MS365}__sharepoint_delete_item" in denied
     assert not allowed & {"WebFetch", "WebSearch", "Bash", "Write", "Edit", "Agent", "Task"}
     assert not [t for t in allowed if "fetch_url" in t or "tavily" in t or "spawn" in t]
     assert {"WebFetch", "WebSearch", "Bash"} <= denied
@@ -183,3 +191,112 @@ def test_the_diary_keeps_only_what_fits_the_shape(client, monkeypatch):
 
     monkeypatch.setenv("BRAN_DIARY", "0")
     assert client.get("/spa/diary", headers=SAME).json()["enabled"] is False
+
+
+# --- filing reports to OneDrive ---------------------------------------------------
+
+def test_the_filer_can_only_upload_what_bran_hands_it_and_never_overwrite():
+    from bran.permissions import UPLOAD_TOOL, filing_guard_hook, outbox_dir
+
+    filer = get_agent("filer")
+    assert filer.private and set(filer.tools) == {
+        "Read", f"{MS365}__sharepoint_folder_search", f"{MS365}__sharepoint_create_folder", UPLOAD_TOOL,
+    }
+    denied = set(build_options_for(filer).disallowed_tools)
+    for t in ("sharepoint_delete_item", "sharepoint_update_file", "sharepoint_move_item", "outlook_send_mail"):
+        assert f"{MS365}__{t}" in denied
+    assert {GMAIL, CAL, DRIVE} <= denied and {"WebFetch", "Bash", "Write"} <= denied
+
+    def decide(name: str, args: dict) -> str:
+        out = asyncio.run(filing_guard_hook({"tool_name": name, "tool_input": args}, None, None))
+        return (out.get("hookSpecificOutput") or {}).get("permissionDecision", "allow")
+
+    inside = (outbox_dir() / "r1" / "report.md").as_posix()
+    assert decide("Read", {"file_path": inside}) == "allow"
+    assert decide("Read", {"file_path": "/home/bran/bran/.env"}) == "deny"
+    assert decide("Read", {"file_path": (outbox_dir() / ".." / "bran.sqlite").as_posix()}) == "deny"
+    ok = {"driveId": "d", "filename": "a.md", "contentBase64": f"sha256:{'0' * 64}:{inside}"}
+    assert decide(UPLOAD_TOOL, ok) == "allow"
+    assert decide(UPLOAD_TOOL, {**ok, "conflictBehavior": "replace"}) == "deny"
+    assert decide(UPLOAD_TOOL, {**ok, "conflictBehavior": "rename"}) == "allow"
+    assert decide(UPLOAD_TOOL, {**ok, "contentBase64": f"sha256:{'0' * 64}:/etc/passwd"}) == "deny"
+
+
+def test_a_report_is_filed_once_and_what_happened_is_kept_on_it(client, monkeypatch):
+    import bran.runner as runner
+    from bran import filing
+    from bran.permissions import outbox_dir
+    from bran.persistence import RunRecord, get_run, insert_run, utcnow_iso
+    from bran.schedule_service import create_schedule
+
+    auto = create_schedule(name=f"brief-{uuid.uuid4().hex[:6]}", agent="finance-news", task="t", cron="0 7 * * *")
+
+    def report(agent="finance-news", source="runner", schedule_id=auto.id, result="# Dollar: a 21-month high?\nBody."):
+        r = RunRecord.new(agent=agent, task="t", source=source, schedule_id=schedule_id)
+        r.status, r.result = "completed", result
+        r.started_at = r.ended_at = utcnow_iso()
+        insert_run(r)
+        return r
+
+    seen = {}
+
+    async def fake_run(agent, task, **kw):
+        seen.update(agent=agent, task=task, **kw)
+        path = task.split("`sha256:")[1].split("`")[0].split(":", 1)[1]
+        seen["bytes"] = open(path, "rb").read()
+        rec = RunRecord.new(agent=agent, task=task, source=kw["source"])
+        rec.status = "completed"
+        rec.result = json.dumps({"saved": True, "already": False, "url": "https://onedrive.test/x", "error": ""})
+        return rec
+
+    monkeypatch.setattr(runner, "run_agent", fake_run)
+    monkeypatch.setenv("BRAN_FILING", "1")
+    r = report()
+    filed = asyncio.run(filing.file_run(r.id))
+    assert filed["status"] == "saved" and filed["url"] == "https://onedrive.test/x"
+    assert filed["folder"] == f"bran/{auto.name}" and filed["name"].endswith(" Dollar a 21-month high.md")
+    assert seen["agent"] == "filer" and seen["source"] == "filing" and seen["notify"] is False
+    assert seen["bytes"].decode() == r.result + "\n" and f"`{filed['folder']}`" in seen["task"]
+    assert get_run(r.id).metadata["filed"]["status"] == "saved"
+    assert not (outbox_dir() / r.id).exists()  # nothing is left lying in the outbox
+
+    # Mail is never filed; a failure is recorded with its reason.
+    assert asyncio.run(filing.file_run(report(agent="inbox", schedule_id=None).id))["status"] == "failed"
+
+    async def failing(agent, task, **kw):
+        rec = RunRecord.new(agent=agent, task=task, source=kw["source"])
+        rec.status, rec.result = "completed", '{"saved": false, "error": "The folder could not be created."}'
+        return rec
+
+    monkeypatch.setattr(runner, "run_agent", failing)
+    bad = report(result="# Second report\nBody.")
+    assert asyncio.run(filing.file_run(bad.id)) ["error"] == "The folder could not be created."
+
+    # The sweep: off unless switched on; then it files what is new, once.
+    monkeypatch.setattr(runner, "run_agent", fake_run)
+    filing.set_auto(False)
+    fresh = report(result="# Third report\nBody.")
+    report(source="manual", schedule_id=None, result="# By hand\nBody.")  # not an automation's
+    assert asyncio.run(filing.sweep()) == 0
+    assert client.post("/spa/filing", headers=SAME, data={"auto": "true"}).json() == {"enabled": True, "auto": True, "root": "bran"}
+    assert fresh.id in filing.waiting(limit=50) and bad.id not in filing.waiting(limit=50)
+    # (a few at a time, oldest first: other tests' reports may be ahead of it)
+    for _ in range(60):
+        if fresh.id not in filing.waiting(limit=500):
+            break
+        asyncio.run(filing.sweep())
+    assert get_run(fresh.id).metadata["filed"]["status"] == "saved"
+    assert fresh.id not in filing.waiting(limit=50)
+    filing.set_auto(False)
+
+    # The user chooses where reports go; a path is kept as plain folder names.
+    moved = client.post("/spa/filing", headers=SAME, data={"root": " Documents\\Work//bran: reports/ "})
+    assert moved.json()["root"] == "Documents/Work/bran reports" and moved.json()["auto"] is False
+    assert filing.plan(fresh)["folder"] == f"Documents/Work/bran reports/{auto.name}"
+    assert client.post("/spa/filing", headers=SAME, data={"root": " / "}).status_code == 400
+    assert client.post("/spa/filing", headers=SAME, data={"root": "a/b/c/d/e/f"}).status_code == 400
+    assert client.post("/spa/filing", headers=SAME, data={"root": "bran"}).json()["root"] == "bran"
+
+    # From the page: asking starts it; a run with nothing to save is refused.
+    assert client.post(f"/spa/runs/{bad.id}/file", headers=SAME).json() == {"status": "saving"}
+    assert client.post("/spa/runs/nope/file", headers=SAME).status_code == 404

@@ -112,9 +112,9 @@ A teammate can ask for a watch on its own work. You approve it in the chat like 
   },
   {
     id: 'mail',
-    title: 'Mail and calendar',
+    title: 'Mail, calendar and files',
     body: `
-bran can read your Gmail and Google Calendar and write draft emails, through one agent called **inbox**.
+bran can read your Gmail, your Google Calendar and the files in your OneDrive, and write draft emails, through one agent called **inbox**.
 
 ### Your day
 
@@ -127,18 +127,31 @@ bran can read your Gmail and Google Calendar and write draft emails, through one
 
 ### Asking it things
 
-Start a chat and pick the inbox agent, or type **@inbox** and your question. "What did the school send this week?", "When am I free on Thursday afternoon?", "Draft a note to Sam moving our call to Friday."
+Start a chat and pick the inbox agent, or type **@inbox** and your question. "What did the school send this week?", "When am I free on Thursday afternoon?", "Draft a note to Sam moving our call to Friday.", "Find my mortgage letter in OneDrive and tell me the renewal date.", "Make a folder called Receipts inside Tax 2026."
 
 ### What it will not do
 
 These limits are built in, not just instructions:
 
-- It cannot send, delete, archive or label mail, and it cannot create, change or answer calendar events. It drafts; you send.
-- It has no access to the web. Nothing it reads in your mail can be passed to a website.
-- No other agent or teammate can start it, hand it work, or receive work from it. The briefing and research agents, which do read the web, cannot reach your mail at all.
+- It cannot send, delete, archive or label mail, it cannot create, change or answer calendar events, and it cannot change, move or delete your files. The one thing it can add is a new, empty folder, when you ask for one. It drafts; you send.
+- It has no access to the web. Nothing it reads in your mail or files can be passed to a website.
+- No other agent or teammate can start it, hand it work, or receive work from it. The briefing and research agents, which do read the web, cannot reach your mail or files at all. So if you want one of them to work on a file of yours, upload that file to a project yourself.
 - A notification about its work says only that there is something to read, never what.
 
 What it tells you is stored in bran on your own server, like any other chat.
+`,
+  },
+  {
+    id: 'onedrive',
+    title: 'Saving to OneDrive',
+    body: `
+Any report can be saved to your OneDrive as a file you can open anywhere.
+
+- At the foot of a report, press **Save to OneDrive**. A minute or so later it reads **Saved to OneDrive**, and that opens the file.
+- Files go in a folder called **bran**, in a subfolder named after the automation or agent that wrote the report, with the date at the start of the name. To put them somewhere else, go to **Settings** and change **Save reports in**, for example to Documents/bran.
+- To save everything without pressing anything, tick, in the same place, **Save every report an automation or teammate delivers**. New reports are picked up within about ten minutes.
+
+It only ever adds files. It cannot read, change, move or delete anything already in your OneDrive, and it will not overwrite: a report that is already there is left as it is. Reports about your mail and calendar are never saved there.
 `,
   },
   {

@@ -37,7 +37,7 @@ export interface RunRecord {
   metadata: Record<string, unknown>
   project_id: string | null // null = standalone (not attached to a project)
   // how the run was triggered
-  source: 'chat' | 'runner' | 'spawn' | 'manual' | 'synthesis' | 'subagent' | 'handoff' | 'diary'
+  source: 'chat' | 'runner' | 'spawn' | 'manual' | 'synthesis' | 'subagent' | 'handoff' | 'diary' | 'filing'
   // One-sentence human version of a failure (null unless failed/cancelled).
   error_summary?: FailureSummary | null
   schedule_id: string | null // the runner this run belongs to, if any
@@ -92,6 +92,24 @@ export interface ScheduleRecord {
   alert?: string // natural-language significance bar; '' / absent = off
   teammate_id?: string | null // the teammate this automation works for
   watches?: number // how many watches can wake it between scheduled runs
+}
+
+// Saving reports to OneDrive: whether it is available, whether every
+// delivered report is saved unasked, and the folder they go in.
+export interface FilingState {
+  enabled: boolean
+  auto: boolean
+  root: string
+}
+
+// Where a report was saved in the user's OneDrive (run.metadata.filed).
+export interface Filed {
+  status: 'saving' | 'saved' | 'failed'
+  name: string
+  folder: string
+  url: string
+  at: string
+  error: string
 }
 
 // Today's calendar and what is waiting in the mail (bran.diary).
