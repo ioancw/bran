@@ -111,6 +111,37 @@ A teammate can ask for a watch on its own work. You approve it in the chat like 
 `,
   },
   {
+    id: 'mail',
+    title: 'Mail and calendar',
+    body: `
+bran can read your Gmail and Google Calendar and write draft emails, through one agent called **inbox**.
+
+### Your day
+
+**Today** opens with **Your day**: today's calendar and, under **Needs you**, the things waiting on you in your mail.
+
+- Tap an event to be prepared for it: who is involved, and anything in your mail about it.
+- **Draft a reply** writes a reply in the right thread and tells you how it opens. It lands in your Gmail Drafts folder. You read it and press Send yourself.
+- **The week ahead** and **What's new in my mail** ask those questions for you.
+- It refreshes early in the morning and at lunchtime. The round arrow reads your calendar and mail again now.
+
+### Asking it things
+
+Start a chat and pick the inbox agent, or type **@inbox** and your question. "What did the school send this week?", "When am I free on Thursday afternoon?", "Draft a note to Sam moving our call to Friday."
+
+### What it will not do
+
+These limits are built in, not just instructions:
+
+- It cannot send, delete, archive or label mail, and it cannot create, change or answer calendar events. It drafts; you send.
+- It has no access to the web. Nothing it reads in your mail can be passed to a website.
+- No other agent or teammate can start it, hand it work, or receive work from it. The briefing and research agents, which do read the web, cannot reach your mail at all.
+- A notification about its work says only that there is something to read, never what.
+
+What it tells you is stored in bran on your own server, like any other chat.
+`,
+  },
+  {
     id: 'projects',
     title: 'Projects',
     body: `

@@ -46,6 +46,17 @@ async def spawn_agent(args: dict[str, Any]) -> dict[str, Any]:
     task = args["task"]
     wait = bool(args.get("wait"))
 
+    # An agent that works with the user's mail and calendar is started by the
+    # user and nobody else: an agent that reads the web must never be able to
+    # send it looking through their inbox.
+    from bran.agents import list_agents
+
+    if any(a.name == agent and a.private for a in list_agents()):
+        return _err(
+            f"`{agent}` works with the user's personal accounts, so only the user can start "
+            "it. Tell them to ask it themselves (a new chat with that agent)."
+        )
+
     # Depth guard: a spawn from a chat turn is depth 1; a spawned orchestrator
     # spawning again is depth 2, and so on. Without a ceiling one prompt can
     # grow into an unbounded tree of CLI processes.

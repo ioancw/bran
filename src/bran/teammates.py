@@ -304,10 +304,20 @@ def _asking(teammate: TeammateRecord, *, in_chat: bool) -> str:
     return "\n".join(lines)
 
 
+def _is_private(agent: str) -> bool:
+    """Does this agent work with the user's personal accounts? Such a
+    teammate neither gives nor takes work: what it reads must not travel."""
+    from bran.agents import list_agents
+
+    return any(a.name == agent and a.private for a in list_agents())
+
+
 def _colleagues(teammate: TeammateRecord, run: RunRecord | None = None) -> str | None:
     """The other teammates, how to hand them work, and what became of what
     it handed over. None when it has no colleagues."""
-    others = [t for t in list_teammates() if t.id != teammate.id]
+    if _is_private(teammate.agent):
+        return None
+    others = [t for t in list_teammates() if t.id != teammate.id and not _is_private(t.agent)]
     if not others:
         return None
     lines = [
@@ -368,6 +378,11 @@ def hand_off(sender_id: str, to: str, request: str, run_id: str | None = None) -
     sender = get_teammate(sender_id)
     if sender is None:
         raise TeammateError("No such teammate.", kind="missing")
+    if _is_private(sender.agent):
+        raise TeammateError(
+            "You work with the user's personal mail and calendar, so you cannot hand work to "
+            "other teammates. Give the user what you found and let them decide where it goes."
+        )
     asking = get_run(run_id) if run_id else None
     if asking is not None and asking.metadata.get("handoff"):
         raise TeammateError(
@@ -375,7 +390,7 @@ def hand_off(sender_id: str, to: str, request: str, run_id: str | None = None) -
             "or say in your reply what is not yours to do."
         )
     wanted = " ".join((to or "").split()).lower()
-    others = [t for t in list_teammates() if t.id != sender.id]
+    others = [t for t in list_teammates() if t.id != sender.id and not _is_private(t.agent)]
     target = next((t for t in others if t.name.lower() == wanted), None)
     if target is None:
         known = ", ".join(t.name for t in others) or "none"
@@ -782,7 +797,12 @@ def _announce_question(mate: TeammateRecord, q: TeammateRequest) -> None:
 
         link = app_link(f"/app/chat/{mate.chat_id}") if mate.chat_id else app_link("/app/teammates")
         spawn_background(
-            push("questions", f"{mate.name} is asking", q.title, tags="question", click=link),
+            push(
+                "questions", f"{mate.name} is asking",
+                # What a mail-reading teammate asks may quote the mail.
+                "Open bran to answer." if _is_private(mate.agent) else q.title,
+                tags="question", click=link,
+            ),
             name="push:question",
         )
     except Exception:  # noqa: BLE001

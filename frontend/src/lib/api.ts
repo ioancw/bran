@@ -7,6 +7,7 @@ import type {
   Catalog,
   ChatEvent,
   ChatSummary,
+  Diary,
   ProjectDetail,
   LibraryItem,
   ProjectFile,
@@ -274,6 +275,9 @@ export const api = {
     if (fields.alert !== undefined) body.alert = fields.alert // '' clears the bar
     return form<ScheduleRecord>(`/spa/schedules/${encodeURIComponent(name)}`, body)
   },
+  // Today's calendar and what is waiting in the mail.
+  diary: () => getJSON<Diary>('/spa/diary'),
+  refreshDiary: () => form<Diary>('/spa/diary/refresh', {}),
   // What wakes an automation between its scheduled runs.
   watches: (name: string) =>
     getJSON<{ watches: Watch[]; feeds: string[]; every_minutes: number }>(

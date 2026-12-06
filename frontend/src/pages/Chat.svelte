@@ -657,6 +657,12 @@
     }
   })
 
+  // A new chat addressed to an agent (?agent=…), as Today's diary actions do.
+  $effect(() => {
+    const a = router.route.query.get('agent')
+    if (a && !sessionId && !activeChat && !router.route.query.get('teammate')) pendingAgent = a
+  })
+
   // Project launcher: arriving with ?prompt=… auto-sends the first message.
   $effect(() => {
     const p = router.route.query.get('prompt')

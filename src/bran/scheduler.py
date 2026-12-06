@@ -829,6 +829,16 @@ def start_scheduler() -> None:
             check_all, trigger=IntervalTrigger(minutes=every_minutes()),
             id="bran-internal:watches", replace_existing=True, coalesce=True, max_instances=1,
         )
+    from bran import diary
+
+    if diary.enabled():
+        # Today's calendar and what is waiting in the mail, for the Today page.
+        for hour, minute in diary.times():
+            _scheduler.add_job(
+                diary.refresh, trigger=CronTrigger(hour=hour, minute=minute),
+                id=f"bran-internal:diary:{hour:02d}{minute:02d}", replace_existing=True,
+                coalesce=True, max_instances=1,
+            )
     _scheduler.start()
     log.info("scheduler started with %d jobs", len(_scheduler.get_jobs()))
 

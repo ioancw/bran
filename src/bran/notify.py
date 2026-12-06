@@ -123,6 +123,15 @@ def _header_text(s: str) -> str:
         return "=?UTF-8?B?" + base64.b64encode(s.encode("utf-8")).decode("ascii") + "?="
 
 
+def _is_private_agent(agent: str) -> bool:
+    try:
+        from bran.agents import list_agents
+
+        return any(a.name == agent and a.private for a in list_agents())
+    except Exception:  # noqa: BLE001 — when in doubt, say less
+        return True
+
+
 def _run_name(record: RunRecord) -> str:
     """What the user calls the thing that ran: the automation's name, else
     the agent."""
@@ -238,6 +247,10 @@ async def webhook_notifier(record: RunRecord) -> None:
 
     name = _run_name(record)
     excerpt = ""
+    # An agent that reads the user's mail and calendar: the notification
+    # travels through a third party, so it says only that there is something
+    # to read, never what.
+    private = _is_private_agent(record.agent)
     # ntfy.sh-friendly headers; harmless for other targets. Alert-mode runs
     # that crossed their significance bar outrank everything — that's the
     # whole point of a sensing runner.
@@ -253,6 +266,8 @@ async def webhook_notifier(record: RunRecord) -> None:
         from bran.teammates import delivery_title
 
         title, excerpt = delivery_title(record, fallback=name)
+        if private:
+            title, excerpt = f"{name} has something for you", "Open bran to read it."
         headers = {
             "Title": _header_text(title),
             "Priority": "low" if quiet else "default",
@@ -273,14 +288,17 @@ async def webhook_notifier(record: RunRecord) -> None:
         async with httpx.AsyncClient(timeout=10) as client:
             if _webhook_format(url) == "ntfy":
                 body = _result_snippet(record, limit=600) if alert else (excerpt or _result_snippet(record, limit=600))
+                if private and record.status == "completed":
+                    body = excerpt
                 if record.status != "completed":
-                    body = (record.error or "").strip()[:600]
+                    body = "It did not finish." if private else (record.error or "").strip()[:600]
                 body = body or f"{record.agent} {record.status}"
                 resp = await client.post(url, content=body.encode("utf-8"), headers=headers)
             else:
-                resp = await client.post(
-                    url, json=webhook_payload(record, alert), headers=headers
-                )
+                payload = webhook_payload(record, alert)
+                if private:
+                    payload = {k: v for k, v in payload.items() if k not in ("task", "summary")}
+                resp = await client.post(url, json=payload, headers=headers)
         code = getattr(resp, "status_code", None)
         if isinstance(code, int) and code >= 400:
             log.warning(

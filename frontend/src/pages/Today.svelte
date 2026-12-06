@@ -21,6 +21,7 @@
   import Skeleton from '../components/Skeleton.svelte'
   import EmptyState from '../components/EmptyState.svelte'
   import HealthStrip from '../components/HealthStrip.svelte'
+  import DayCard from '../components/DayCard.svelte'
   import type { HealthSnapshot, RunRecord, ScheduleRecord } from '../lib/types'
 
   let runs = $state<RunRecord[]>([])
@@ -245,6 +246,8 @@
             </div>
           </section>
         {/if}
+
+        <DayCard />
 
         {#if lead}
           {@const badge = verifyBadge(lead)}

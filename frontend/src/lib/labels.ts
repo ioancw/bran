@@ -9,6 +9,7 @@ const SOURCE_LABELS: Record<string, string> = {
   subagent: 'Sub-agent',
   manual: 'Manual',
   handoff: 'From a teammate',
+  diary: 'Your day',
   synthesis: 'Synthesis',
 }
 

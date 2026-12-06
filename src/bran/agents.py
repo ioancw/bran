@@ -163,6 +163,10 @@ class Agent:
     hooks: dict[str, Any] | None = None
     # The file this agent was loaded from (None for programmatic agents).
     source: str | None = None
+    # Works with the user's personal accounts (mail, calendar). Only the user
+    # starts it: no other agent may delegate, spawn or hand work to it, and it
+    # may not hand work out. What it reads must have no road to the web.
+    private: bool = False
 
 
 # Built-in Claude Code tools an agent could reach even when not listed in its
@@ -186,6 +190,46 @@ def session_tools(agent: Agent) -> list[str]:
             if t not in out:
                 out.append(t)
     return out
+
+
+# The user's personal accounts, as the Claude sign-in's connectors expose them
+# (tools are named mcp__claude_ai_<Server>__<tool>). Every bran session can
+# SEE these connectors, because they come with the sign-in and not from bran.
+# So access is closed twice over: an agent that was not granted a tool is
+# refused by its permission mode, and the lists below take the tools away
+# altogether: a whole server when the agent uses none of it, and otherwise
+# every tool that sends, deletes or changes something.
+PERSONAL_SERVERS = ("mcp__claude_ai_Gmail", "mcp__claude_ai_Google_Calendar", "mcp__claude_ai_Google_Drive")
+PERSONAL_NEVER = tuple(
+    f"mcp__claude_ai_Gmail__{t}" for t in (
+        "send_message", "reply", "forward", "trash_message", "trash_thread", "untrash_message",
+        "untrash_thread", "mark_message_spam", "mark_thread_spam", "unmark_message_spam",
+        "unmark_thread_spam", "create_label", "delete_label", "update_label", "label_message",
+        "label_thread", "unlabel_message", "unlabel_thread", "update_message_labels",
+        "apply_sensitive_message_label", "apply_sensitive_thread_label",
+        "download_gmail_attachment",
+    )
+) + tuple(
+    f"mcp__claude_ai_Google_Calendar__{t}" for t in (
+        "create_event", "update_event", "delete_event", "respond_to_event",
+    )
+)
+
+
+def personal_deny_list(allowed: list[str]) -> list[str]:
+    """What to take away from a session so that personal accounts are out of
+    reach of everything except what `allowed` grants by name."""
+    deny: list[str] = []
+    for server in PERSONAL_SERVERS:
+        if not any(t.startswith(server + "__") for t in allowed):
+            deny.append(server)
+    # Never, whatever an agent file asks for.
+    deny += [t for t in PERSONAL_NEVER if not any(t.startswith(s) for s in deny)]
+    return deny
+
+
+def uses_personal_accounts(tools: list[str]) -> bool:
+    return any(t.startswith(PERSONAL_SERVERS) for t in tools)
 
 
 def deny_list_for(tools: list[str]) -> list[str]:
@@ -246,6 +290,16 @@ def _source_label(path: Path | None) -> str | None:
 
 def agent_from_spec(spec: AgentSpec, specs: dict[str, AgentSpec]) -> Agent:
     tools = resolve_tools(spec.tools)
+    granted_never = [t for t in tools if t in PERSONAL_NEVER]
+    if granted_never:
+        raise ValueError(
+            f"agent {spec.name!r} asks for {granted_never[0]}, which sends, deletes or changes "
+            "something in a personal account; bran never grants it"
+        )
+    if uses_personal_accounts(tools) and not spec.private:
+        raise ValueError(
+            f"agent {spec.name!r} uses personal-account tools, so its file must say `private: true`"
+        )
     subagents: dict[str, AgentDefinition] = {}
     for name in spec.subagents:
         sub = specs.get(name)
@@ -253,6 +307,11 @@ def agent_from_spec(spec: AgentSpec, specs: dict[str, AgentSpec]) -> Agent:
             raise ValueError(f"agent {spec.name!r} lists unknown subagent {name!r}")
         if sub.name == spec.name:
             raise ValueError(f"agent {spec.name!r} cannot be its own subagent")
+        if sub.private or uses_personal_accounts(resolve_tools(sub.tools)):
+            raise ValueError(
+                f"agent {spec.name!r} lists {name!r} as a subagent, but {name!r} works with "
+                "personal accounts and cannot be delegated to"
+            )
         subagents[name] = _subagent_definition(sub, specs)
     if subagents and "Agent" not in tools and "Task" not in tools:
         tools = ["Agent", *tools]  # the SDK's delegation tool, required for subagents
@@ -275,6 +334,7 @@ def agent_from_spec(spec: AgentSpec, specs: dict[str, AgentSpec]) -> Agent:
         budget_usd=spec.budget_usd,
         hooks=_WRITE_CONFINEMENT_HOOKS,
         source=_source_label(spec.path),
+        private=spec.private,
     )
 
 
@@ -354,7 +414,7 @@ def build_options_for(
         allowed_tools=allowed,
         # allowed_tools only pre-approves; this is what actually keeps the
         # ungranted built-ins (Bash above all) out of the whole session's reach.
-        disallowed_tools=deny_list_for(allowed),
+        disallowed_tools=deny_list_for(allowed) + personal_deny_list(allowed),
         model=model or agent.model,
         permission_mode=agent.permission_mode,
         agents=dict(agent.subagents) if agent.subagents else None,

@@ -36,7 +36,8 @@ export interface RunRecord {
   ended_at: string | null
   metadata: Record<string, unknown>
   project_id: string | null // null = standalone (not attached to a project)
-  source: 'chat' | 'runner' | 'spawn' | 'manual' | 'synthesis' | 'subagent' | 'handoff' // how the run was triggered
+  // how the run was triggered
+  source: 'chat' | 'runner' | 'spawn' | 'manual' | 'synthesis' | 'subagent' | 'handoff' | 'diary'
   // One-sentence human version of a failure (null unless failed/cancelled).
   error_summary?: FailureSummary | null
   schedule_id: string | null // the runner this run belongs to, if any
@@ -91,6 +92,32 @@ export interface ScheduleRecord {
   alert?: string // natural-language significance bar; '' / absent = off
   teammate_id?: string | null // the teammate this automation works for
   watches?: number // how many watches can wake it between scheduled runs
+}
+
+// Today's calendar and what is waiting in the mail (bran.diary).
+export interface DiaryEvent {
+  start: string // "09:30"; '' when all_day
+  end: string
+  all_day: boolean
+  title: string
+  where: string
+}
+export interface DiaryReminder {
+  kind: 'reply' | 'deadline' | 'other'
+  title: string
+  detail: string
+  who: string
+}
+export interface Diary {
+  enabled: boolean // false = no inbox agent, or switched off: show nothing
+  running: boolean // a refresh is under way
+  stale: boolean // not today's (or none yet)
+  date: string | null
+  events: DiaryEvent[]
+  reminders: DiaryReminder[]
+  fetched_at: string | null
+  error: string
+  agent: string // the agent to ask about any of it
 }
 
 // News that wakes an automation: a feed, and words a new item must mention.

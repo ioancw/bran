@@ -20,7 +20,11 @@ delegate to through the Agent tool.
 Keys: `name`, `description` (required), `model`, `tools` (list, or a
 comma-separated string as Claude Code writes it), `max_turns`, `budget_usd`
 (per-run spend ceiling, overrides BRAN_RUN_BUDGET_USD), `subagents`,
-`permission_mode`, `skills`. `mcp__<server>__*` expands to every tool of that
+`permission_mode`, `skills`, `private`. `private: true` marks an agent that
+works with the user's personal accounts (mail, calendar): only the user can
+start it, no other agent can delegate or hand work to it or receive work
+from it, and its notifications say nothing of what it found (see
+`bran.agents`). `mcp__<server>__*` expands to every tool of that
 server; MCP servers an agent needs are derived from the tool names, never
 declared. The prompt may use `{{briefings_dir}}` and `{{roster}}` (a bullet
 list of the agent's subagents with their descriptions).
@@ -54,6 +58,7 @@ class AgentSpec:
     permission_mode: str
     skills: list[str]
     path: Path | None
+    private: bool = False  # works with personal accounts; walled off from other agents
 
 
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)\Z", re.S)
@@ -154,6 +159,7 @@ def spec_from_text(text: str, *, default_name: str, path: Path | None = None) ->
         permission_mode=str(meta.get("permission_mode") or "dontAsk"),
         skills=_as_list(meta.get("skills"), "skills"),
         path=path,
+        private=meta.get("private") is True,
     )
 
 
